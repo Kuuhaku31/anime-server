@@ -1,24 +1,22 @@
 
 // backend/src/main.rs
-//! 启动全局管理器, 后台扫描和同源 HTTP 服务.
+// 启动 PostgreSQL 播放服务并提供同源 HTTP 服务.
 
-use std::{net::SocketAddr, path::Path, time::Duration};
+use std::net::SocketAddr;
 
 use anyhow::Result;
 use axum::{routing::get, Json};
-use tokio::{net::TcpListener, signal::unix::SignalKind, sync::watch};
+use tokio::{net::TcpListener, signal::unix::SignalKind};
 use tower_http::{services::ServeDir, trace::TraceLayer};
-use tracing::{info, warn};
+use tracing::info;
 
 mod api;
 mod cache;
 mod config;
 mod constants;
-mod dandanplay;
 mod db;
 mod models;
 mod process;
-mod scanner;
 mod services;
 mod utils;
 
@@ -26,15 +24,12 @@ mod utils;
 #[path = "../tests/fixtures/runtime.rs"]
 mod testing;
 
-/// 初始化唯一实例并在 HTTP 停止后依次回收后台任务和持久资源.
+/// 初始化 PostgreSQL 播放服务, 并在 HTTP 停止后回收缓存和连接池.
 #[tokio::main]
 async fn main() -> Result<()> {
     if std::env::args().any(|arg| arg == "--healthcheck") { return utils::http_check(); }
     tracing_subscriber::fmt().with_env_filter("anime_server=info,tower_http=info").init();
-    let config_path = std::env::var("ANIME_SERVER_CONFIG").unwrap_or_else(|_| "/config/config.json".to_string());
-    services::initialize(Path::new(&config_path)).await?;
-    let (stop, receiver) = watch::channel(false);
-    let scanning = tokio::spawn(scan_periodically(receiver));
+    services::initialize().await?;
     let app = api::router()
         .route("/health", get(health))
         .fallback_service(ServeDir::new("/app/web").append_index_html_on_directories(true))
@@ -44,8 +39,6 @@ async fn main() -> Result<()> {
     info!("Anime Server listening on http://{addr}");
     let server = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await;
     // 先等待 HTTP 完全停止, 避免清理缓存时仍有请求创建新的写入任务.
-    stop.send_replace(true);
-    scanning.await?;
     let caches = services::cache().shutdown().await;
     services::database().shutdown().await;
     server?;
@@ -57,22 +50,6 @@ async fn main() -> Result<()> {
 /// 返回不重新初始化任何管理器的健康状态.
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok"}))
-}
-
-/// 周期性同步媒体索引, 关闭时不再启动下一次扫描.
-async fn scan_periodically(mut stop: watch::Receiver<bool>) {
-    loop {
-        if *stop.borrow() { return; }
-        match services::scanner().scan_all(services::database()).await {
-            Ok(changes) => info!(total = changes.total, added = changes.added,
-                updated = changes.updated, removed = changes.removed, "media scan completed"),
-            Err(error) => warn!("media scan failed: {error:#}"),
-        }
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(services::config().scan_interval_seconds)) => {},
-            _ = stop.changed() => return,
-        }
-    }
 }
 
 /// 将 SIGTERM 或 Ctrl+C 转为 Axum 的停止接收信号.

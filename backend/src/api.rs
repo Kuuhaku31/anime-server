@@ -1,6 +1,6 @@
 
 // backend/src/api.rs
-// 聚合全局 Manager 并公开 HTTP API 契约.
+// 聚合 PostgreSQL 播放服务并公开 HTTP API 契约.
 
 use std::path::{Path as FilePath, PathBuf};
 
@@ -14,13 +14,13 @@ use serde_json::json;
 use tower_http::services::ServeFile;
 
 use crate::{
-    cache::CacheSnapshot, config::DanmakuSettings, constants::CACHE_VERSION, dandanplay::{self, DanmakuError}, db::DatabaseManager, models::{
+    cache::CacheSnapshot, config::DanmakuSettings, constants::CACHE_VERSION, db::DatabaseManager, models::{
         CacheSpec,
+        DanmakuComment,
         MediaConfigs,
         MediaMetadata,
         PlaybackQuery,
-        ScanChanges,
-    }, process::{self, ProcessManager}, scanner::ScannerManager, services,
+    }, process::{self, ProcessManager}, services,
 };
 
 
@@ -34,45 +34,15 @@ pub(crate) struct SaveMediaConfigsRequest {
     pub(crate) configs: MediaConfigs,
 }
 
-/// 单独替换媒体内容的剧集 ID, 显式 null 用于清空关联.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SaveMediaEpisodeRequest {
-    /// 正整数剧集 ID 或 null, 不允许省略字段而意外清空.
-    #[serde(deserialize_with = "Option::deserialize")]
-    episode_id: Option<i64>,
-}
-
-/// 按剧集手动加载弹幕, refresh 为 true 时绕过已有缓存.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoadDanmakuRequest {
-    /// 浏览器可无损表示的正整数 DandanPlay 剧集 ID.
-    episode_id: u64,
-    /// 是否显式要求重新访问上游, 缺省使用已有缓存.
-    #[serde(default)]
-    refresh: bool,
-}
-
 // 各项 JSON 响应类型
 type GetConfigResponse = Json<ConfigResponseBody>;
-/// 返回已原子保存并生效的完整弹幕设置.
-type SaveDanmakuSettingsResponse = Json<DanmakuSettings>;
 type ListMediaResponse = Json<Vec<ListMediaResponseItem>>;
 type MediaMetadataResponse = Json<MediaMetadataResponseBody>;
-type ScanMediaResponse = Json<ScanChanges>;
-type RescanMediaResponse = Json<Option<ListMediaResponseItem>>;
 type SaveMediaConfigsResponse = StatusCode;
-/// 返回手动保存后的内容标识和剧集 ID.
-type SaveMediaEpisodeResponse = Json<MediaEpisodeResponseBody>;
-/// 返回识别后实际保存的 ID 和本次是否取得唯一匹配.
-type IdentifyMediaResponse = Json<IdentifyMediaResponseBody>;
-/// 直接返回完整时间有序弹幕数组, 不附带包装对象.
-type LoadDanmakuResponse = Json<Vec<dandanplay::DanmakuComment>>;
+type LoadDanmakuResponse = Json<Vec<DanmakuComment>>;
 type BuildCacheResponse = Json<BuildCacheResponseBody>;
 type ListCacheResponse = Json<CacheListResponseBody>;
 type CacheDetailResponse = Json<CacheSnapshot>;
-type StopCacheResponse = CacheDetailResponse;
 type DeleteCacheResponse = StatusCode;
 type PlaybackAssetResponse = Response;
 
@@ -92,30 +62,12 @@ struct ListMediaResponseItem {
     file_id: String,
     /// 容器内媒体路径.
     path: PathBuf,
+    /// 数据库登记的媒体大小字节数.
+    file_size: i64,
     /// 同内容路径共享的播放配置.
     configs: MediaConfigs,
     /// 同内容路径共享的 DandanPlay 剧集 ID, null 表示尚未关联.
     episode_id: Option<i64>,
-}
-
-/// 描述独立于播放配置的剧集关联.
-#[derive(Debug, Serialize)]
-struct MediaEpisodeResponseBody {
-    /// 数据库中的媒体内容标识.
-    file_id: String,
-    /// 当前保存的剧集 ID, 可由用户清空.
-    episode_id: Option<i64>,
-}
-
-/// 区分本次唯一匹配与未匹配时保留的已有剧集关联.
-#[derive(Debug, Serialize)]
-struct IdentifyMediaResponseBody {
-    /// 本次重新扫描确认的媒体内容标识.
-    file_id: String,
-    /// 数据库实际保存的剧集 ID, 无唯一结果时保留原关联.
-    episode_id: Option<i64>,
-    /// 本次识别是否取得并保存了唯一精确匹配.
-    matched: bool,
 }
 
 /// 描述单个媒体实时探测得到的 metadata 和共享配置.
@@ -150,66 +102,56 @@ struct CacheListResponseBody {
 pub(crate) fn router() -> Router {
     Router::new()
     .route("/api/config", get(get_config))
-    .route("/api/config/danmaku", put(save_danmaku_settings))
 
     .route("/api/media", get(list_media))
     .route("/api/media/{file_id}/metadata", get(media_metadata))
-    .route("/api/media/{file_id}/episode", put(save_media_episode))
-    .route("/api/media/scan", post(scan_media))
-    .route("/api/media/rescan", post(rescan_media))
-    .route("/api/media/identify", post(identify_media))
     .route("/api/media/configs", put(save_media_configs))
 
-    .route("/api/danmaku", post(load_danmaku))
+    .route("/api/danmaku/{episode_id}", get(load_danmaku))
 
     .route("/api/cache", get(list_cache).post(build_cache))
     .route("/api/cache/{handle_id}", get(cache_detail).delete(delete_cache))
     .route("/api/cache/{handle_id}/retry", post(retry_cache))
-    .route("/api/cache/{handle_id}/stop", post(stop_cache))
-
     .route("/playback/{handle_id}/{asset_name}", get(playback_asset))
 }
 
-/// 提供前端初始化所需的主题和当前已保存弹幕设置.
+/// 提供前端初始化所需的主题和弹幕默认设置.
 async fn get_config() -> GetConfigResponse {
     Json(ConfigResponseBody {
         default_dark_mode: services::config().default_dark_mode,
-        danmaku: services::web_config().danmaku().await,
+        danmaku: services::config().danmaku.clone(),
     })
 }
 
-/// 完整校验并保存弹幕设置, 其他启动配置不参与热更新.
-async fn save_danmaku_settings(input: Result<Json<DanmakuSettings>, JsonRejection>)
--> Result<SaveDanmakuSettingsResponse, ApiError>
-{
-    let Json(settings) = input.map_err(ApiError::bad)?;
-    settings.validate().map_err(ApiError::bad)?;
-    // 客户端断开后仍完成磁盘发布和内存提交, 避免半途取消导致两者不一致.
-    let saved = tokio::spawn(async move {
-        services::web_config().save_danmaku(settings, services::config()).await
-    }).await.map_err(ApiError::internal)?.map_err(ApiError::internal)?;
-    Ok(Json(saved))
-}
-
-/// 只读取数据库中的路径, 播放配置和剧集 ID.
+/// 只读取当前 folder 已索引路径, 播放配置和只读剧集 ID.
 async fn list_media()
 -> Result<ListMediaResponse, ApiError>
 {
     let records = services::database().list_paths_with_configs().await.map_err(ApiError::internal)?;
-    Ok(records.into_iter().map(|(file_id, path, configs, episode_id)|
-        ListMediaResponseItem { file_id, path, configs, episode_id }).collect::<Vec<_>>().into())
+    Ok(records.into_iter().map(|record|
+        ListMediaResponseItem {
+            file_id: record.file_id,
+            path: record.path,
+            file_size: record.file_size,
+            configs: record.configs,
+            episode_id: record.episode_id,
+        }).collect::<Vec<_>>().into())
 }
 
 /// 按数据库内容 ID 探测一个仍存在的媒体副本.
 async fn media_metadata(Path(file_id): Path<String>) -> Result<MediaMetadataResponse, ApiError> {
-    let paths = services::database().paths_with_configs_by_id(&file_id).await.map_err(ApiError::internal)?;
-    if paths.is_empty() { return Err(ApiError::missing("media file not found")); }
+    if !crate::utils::check_sha256_ok(&file_id) {
+        return Err(ApiError::bad("file_id must be a SHA-256 hex string"));
+    }
+    let database = services::database();
+    let sources = database.paths_with_configs_by_id(&file_id).await.map_err(ApiError::internal)?;
+    if sources.is_empty() { return Err(ApiError::missing("media file not found")); }
 
-    for (path, configs) in paths {
-        match services::scanner().resolve(&path).await {
+    for source in sources {
+        match database.resolve_source_file(&source).await {
             Ok(resolved) => {
                 let metadata = services::process().probe(&resolved).await.map_err(ApiError::media)?;
-                return Ok(Json(MediaMetadataResponseBody { metadata, configs }));
+                return Ok(Json(MediaMetadataResponseBody { metadata, configs: source.configs }));
             }
             Err(error) if error.downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) => {}
@@ -217,25 +159,6 @@ async fn media_metadata(Path(file_id): Path<String>) -> Result<MediaMetadataResp
         }
     }
     Err(ApiError::missing("media file is unavailable"))
-}
-
-/// 请求扫描器同步全部媒体路径.
-async fn scan_media() -> Result<ScanMediaResponse, ApiError> {
-    services::scanner().scan_all(services::database()).await.map(Json).map_err(ApiError::internal)
-}
-
-
-/// 重扫单路径并返回更新后的数据库条目, 文件已删除时返回 null.
-async fn rescan_media(input: Result<Json<PathBuf>, JsonRejection>)
--> Result<RescanMediaResponse, ApiError>
-{
-    let Json(input) = input.map_err(ApiError::bad)?;
-    let Some(file) = services::scanner().scan_one(services::database(), &input).await.map_err(ApiError::media)?
-        else { return Ok(Json(None)); };
-    let (file_id, configs) = services::database().get_file_by_path(&file.path).await.map_err(ApiError::internal)?
-        .ok_or_else(|| ApiError::missing("media path was removed during rescan"))?;
-    let episode_id = services::database().episode_id(&file_id).await.map_err(ApiError::internal)?;
-    Ok(Json(Some(ListMediaResponseItem { file_id, path: file.path, configs, episode_id })))
 }
 
 
@@ -258,69 +181,14 @@ async fn save_media_configs(input: Result<Json<SaveMediaConfigsRequest>, JsonRej
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// 手动保存或清空共享剧集 ID, 不触发扫描, 探测或外部请求.
-async fn save_media_episode(
-    Path(file_id): Path<String>, input: Result<Json<SaveMediaEpisodeRequest>, JsonRejection>,
-) -> Result<SaveMediaEpisodeResponse, ApiError> {
-    let Json(input) = input.map_err(ApiError::bad)?;
-    let episode_id = services::database().save_episode_id(&file_id, input.episode_id).await.map_err(|error| {
-        if matches!(error, sqlx::Error::RowNotFound) { ApiError::missing("media file not found") }
-        else { ApiError::internal(error) }
-    })?;
-    Ok(Json(MediaEpisodeResponseBody { file_id, episode_id }))
-}
-
-/// 根据路径重复识别剧集, 唯一精确匹配覆盖原 ID, 未匹配时保留原关联.
-async fn identify_media(input: Result<Json<PathBuf>, JsonRejection>) -> Result<IdentifyMediaResponse, ApiError> {
-    let Json(path) = input.map_err(ApiError::bad)?;
-    let database = services::database();
-    let scanner = services::scanner();
-    let file = scanner.scan_one(database, &path).await.map_err(ApiError::media)?
-        .ok_or_else(|| ApiError::missing("media file not found"))?;
-    let config = services::config().dandanplay.as_ref().ok_or_else(|| ApiError {
-        status: StatusCode::SERVICE_UNAVAILABLE,
-        message: "DandanPlay identification is not configured; set DANDAN_APP_ID and DANDAN_APP_SECRET in the server environment".to_owned(),
-    })?;
-    let resolved = scanner.resolve(&file.path).await.map_err(ApiError::media)?;
-    let file_size = tokio::fs::metadata(&resolved).await.map_err(ApiError::media)?.len();
-    let file_name = file.path.file_name().and_then(|name| name.to_str())
-        .ok_or_else(|| ApiError::bad("media filename must be valid UTF-8"))?;
-    let result = dandanplay::match_file(config, file_name, &file.media_id, file_size).await
-        .map_err(ApiError::upstream)?;
-
-    // 外部请求期间不占用扫描锁, 返回后重新确认路径内容再执行条件更新.
-    let current = scanner.scan_one(database, &path).await.map_err(ApiError::media)?
-        .ok_or_else(|| ApiError::conflict("media file disappeared during identification; refresh the list"))?;
-    let resolved = scanner.resolve(&current.path).await.map_err(ApiError::media)?;
-    let current_size = tokio::fs::metadata(resolved).await.map_err(ApiError::media)?.len();
-    if current.media_id != file.media_id || current_size != file_size {
-        return Err(ApiError::conflict("media file changed during identification; refresh the list and retry"));
+/// 从共享 PostgreSQL 表读取正整数剧集 ID 对应的弹幕.
+async fn load_danmaku(Path(episode_id): Path<i64>) -> Result<LoadDanmakuResponse, ApiError> {
+    if episode_id <= 0 {
+        return Err(ApiError::bad("episode_id must be a positive integer"));
     }
-    let matched_id = result.map(i64::try_from).transpose().map_err(|error| ApiError::upstream(error.into()))?;
-    let episode_id = database.save_identified_episode_id(&file.media_id, &path, matched_id).await.map_err(|error| {
-        if matches!(error, sqlx::Error::RowNotFound) {
-            ApiError::conflict("media path changed during identification; refresh the list and retry")
-        } else { ApiError::internal(error) }
-    })?;
-    Ok(Json(IdentifyMediaResponseBody { file_id: file.media_id, episode_id, matched: result.is_some() }))
-}
-
-/// 校验弹幕请求并读取或刷新文件缓存, 不改动数据库或播放任务.
-async fn load_danmaku(input: Result<Json<LoadDanmakuRequest>, JsonRejection>)
--> Result<LoadDanmakuResponse, ApiError>
-{
-    let Json(input) = input.map_err(ApiError::bad)?;
-    let config = services::config().dandanplay.as_ref().ok_or_else(|| ApiError {
-        status: StatusCode::SERVICE_UNAVAILABLE,
-        message: "DandanPlay identification is not configured; \
-        set DANDAN_APP_ID and DANDAN_APP_SECRET in the server environment"
-        .to_owned(),
-    })?;
-    dandanplay::load_danmaku(config, input.episode_id, input.refresh).await
-    .map(Json).map_err(|error| match error {
-        DanmakuError::Cache(error) => ApiError::internal(format!("{error:#}")),
-        DanmakuError::Upstream(error) => ApiError::upstream(error),
-    })
+    services::database().danmaku(episode_id).await
+        .map(Json)
+        .map_err(ApiError::internal)
 }
 
 
@@ -329,8 +197,9 @@ async fn build_cache(input: Result<Json<PlaybackQuery>, JsonRejection>)
 -> Result<BuildCacheResponse, ApiError>
 {
     let Json(query) = input.map_err(ApiError::bad)?;
-    let (media_id, media, media_configs) = prepare_media(&query.path, services::database(),
-        services::scanner(), services::process()).await?;
+    let (media_id, media, media_configs) = prepare_media(
+        &query.path, services::database(), services::process(),
+    ).await?;
 
     // 构建实际缓存配置
     let spec = {
@@ -350,7 +219,7 @@ async fn build_cache(input: Result<Json<PlaybackQuery>, JsonRejection>)
     }?;
     let mut snapshot = services::cache().build(spec, query.path, media.clone(),
         services::config(), services::process()).await.map_err(ApiError::cache)?;
-    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database(), services::scanner()).await?;
+    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database()).await?;
     Ok(Json(BuildCacheResponseBody { cache: snapshot, media_meta: media, media_configs }))
 }
 
@@ -359,16 +228,28 @@ async fn list_cache()
 -> Result<ListCacheResponse, ApiError>
 {
     let snapshots = services::cache().list().await.map_err(ApiError::cache)?;
+    let file_ids = snapshots.iter().map(|snapshot| snapshot.spec.media_id.clone())
+        .collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+    let database = services::database();
+    let sources = database.sources_by_ids(&file_ids).await.map_err(ApiError::internal)?;
+    let mut source_paths: std::collections::HashMap<String, Option<PathBuf>> =
+        file_ids.into_iter().map(|file_id| (file_id, None)).collect();
+    for source in sources {
+        if source_paths.get(&source.file_id).is_some_and(Option::is_some) {
+            continue;
+        }
+        match database.resolve_source_file(&source).await {
+            Ok(path) => {
+                source_paths.insert(source.file_id, Some(path));
+            }
+            Err(error) if error.downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) => {}
+            Err(error) => return Err(ApiError::media(format!("{error:#}"))),
+        }
+    }
     let mut entries = Vec::with_capacity(snapshots.len());
-    let mut sources: std::collections::HashMap<String, Option<PathBuf>> = std::collections::HashMap::new();
     for mut snapshot in snapshots {
-        snapshot.source_path =
-        if let Some(path) = sources.get(&snapshot.spec.media_id) { path.clone() }
-        else {
-            let path = source_path(&snapshot.spec.media_id, services::database(), services::scanner()).await?;
-            sources.insert(snapshot.spec.media_id.clone(), path.clone());
-            path
-        };
+        snapshot.source_path = source_paths.get(&snapshot.spec.media_id).cloned().flatten();
         entries.push(snapshot);
     }
     Ok(Json(CacheListResponseBody { entries }))
@@ -378,7 +259,8 @@ async fn list_cache()
 async fn cache_detail(Path(handle_id): Path<String>)
 -> Result<CacheDetailResponse, ApiError>
 {
-    let snapshot = services::cache().status(&handle_id).await.map_err(ApiError::cache)?;
+    let mut snapshot = services::cache().status(&handle_id).await.map_err(ApiError::cache)?;
+    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database()).await?;
     Ok(Json(snapshot))
 }
 
@@ -390,29 +272,19 @@ async fn retry_cache(Path(handle_id): Path<String>)
     let spec = services::cache().spec(&handle_id).await.map_err(ApiError::cache)?;
 
     // 找到一个源文件路径
-    let source = source_path(&spec.media_id, services::database(), services::scanner()).await?
+    let source = source_path(&spec.media_id, services::database()).await?
     .ok_or_else(|| ApiError::missing("cache source media is unavailable"))?;
 
     // 准备媒体信息和配置
-    let (_, media, media_configs) = prepare_media(&source, services::database(),
-    services::scanner(), services::process()).await?;
+    let (_, media, media_configs) = prepare_media(
+        &source, services::database(), services::process(),
+    ).await?;
 
     let mut snapshot = services::cache().retry(&handle_id, source, media.clone(),
     services::config(), services::process()).await.map_err(ApiError::cache)?;
-    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database(), services::scanner()).await?;
+    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database()).await?;
 
     Ok(Json(BuildCacheResponseBody { cache: snapshot, media_meta: media, media_configs }))
-}
-
-/// 停止缓存实例生成
-async fn stop_cache(Path(handle_id): Path<String>)
--> Result<StopCacheResponse, ApiError>
-{
-    let mut snapshot = 
-    tokio::spawn(async move { services::cache().stop(&handle_id).await })
-    .await.map_err(ApiError::internal)?.map_err(ApiError::cache)?;
-    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database(), services::scanner()).await?;
-    Ok(Json(snapshot))
 }
 
 /// 删除缓存实例
@@ -429,7 +301,7 @@ playback_asset(Path((handle_id, asset_name)): Path<(String, String)>, request: R
 {
     if !process::media_filename(&asset_name) { return Err(ApiError::missing("playback asset not found")); }
     let spec = services::cache().spec(&handle_id).await.map_err(ApiError::cache)?;
-    if source_path(&spec.media_id, services::database(), services::scanner()).await?.is_none() {
+    if source_path(&spec.media_id, services::database()).await?.is_none() {
         return Err(ApiError::missing("cache source media is unavailable"));
     }
     let path = services::cache().media_path(&handle_id, &asset_name).await.map_err(ApiError::missing)?;
@@ -446,13 +318,12 @@ playback_asset(Path((handle_id, asset_name)): Path<(String, String)>, request: R
 
 // ========================================================================== //
 
-/// 按稳定顺序选择第一个仍存在且未越界的副本, 不为轮询执行 ffprobe.
-async fn source_path(
-    media_id: &str, database: &DatabaseManager, scanner: &ScannerManager,
-) -> Result<Option<PathBuf>, ApiError> {
-    for path in database.paths_by_media_id(media_id).await.map_err(ApiError::internal)? {
-        match scanner.resolve(&path).await {
-            Ok(_) => return Ok(Some(path)),
+/// 按稳定顺序选择第一个存在且通过索引大小校验的媒体副本.
+async fn source_path(media_id: &str, database: &DatabaseManager) -> Result<Option<PathBuf>, ApiError> {
+    let sources = database.paths_with_configs_by_id(media_id).await.map_err(ApiError::internal)?;
+    for source in sources {
+        match database.resolve_source_file(&source).await {
+            Ok(path) => return Ok(Some(path)),
             Err(error) if error.downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) => {},
             Err(error) => return Err(ApiError::media(format!("{error:#}"))),
@@ -461,23 +332,18 @@ async fn source_path(
     Ok(None)
 }
 
-/// 提供文件路径, 扫描并获取媒体信息
+/// 按数据库路径读取已登记身份, 校验文件后探测媒体信息.
 async fn prepare_media(
     path: &FilePath,
     database: &DatabaseManager,
-    scanner: &ScannerManager,
     processes: &ProcessManager,
 ) -> Result<(String, MediaMetadata, MediaConfigs), ApiError>
 {
-    let file = scanner.scan_one(database, path).await.map_err(ApiError::media)?
-        .ok_or_else(|| ApiError::missing("media file not found"))?;
-    let metadata = processes.probe(&file.path).await.map_err(ApiError::media)?;
-    let (media_id, configs) = database.get_file_by_path(&file.path).await.map_err(ApiError::internal)?
-        .ok_or_else(|| ApiError::missing("media path was removed during cache construction"))?;
-    if file.media_id != media_id {
-        return Err(ApiError::media("media path changed during cache construction; retry the request"));
-    }
-    Ok((media_id, metadata, configs))
+    let source = database.source_by_path(path).await.map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::missing("media path is not indexed"))?;
+    let resolved = database.resolve_source_file(&source).await.map_err(ApiError::media)?;
+    let metadata = processes.probe(&resolved).await.map_err(ApiError::media)?;
+    Ok((source.file_id, metadata, source.configs))
 }
 
 
@@ -509,21 +375,6 @@ impl ApiError {
     /// 表示媒体, 缓存句柄或资源不存在.
     fn missing(error: impl std::fmt::Display) -> Self {
         Self { status: StatusCode::NOT_FOUND, message: error.to_string() }
-    }
-
-    /// 表示识别期间源路径发生变化, 调用方必须刷新后再尝试.
-    fn conflict(error: impl std::fmt::Display) -> Self {
-        Self { status: StatusCode::CONFLICT, message: error.to_string() }
-    }
-
-    /// 保留外部 API 的超时语义, 其他网络和协议错误返回 502.
-    fn upstream(error: anyhow::Error) -> Self {
-        let timeout = error.downcast_ref::<reqwest::Error>().is_some_and(|error| error.is_timeout())
-            || error.downcast_ref::<tokio::time::error::Elapsed>().is_some();
-        Self {
-            status: if timeout { StatusCode::GATEWAY_TIMEOUT } else { StatusCode::BAD_GATEWAY },
-            message: format!("{error:#}"),
-        }
     }
 
     /// 缓存操作保留缺失和停止冲突语义, 其他错误明确报告为内部失败.

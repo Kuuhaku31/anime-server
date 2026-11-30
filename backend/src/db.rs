@@ -1,256 +1,394 @@
 
 // backend/src/db.rs
-//! 管理唯一 SQLite 连接池并公开按媒体路径操作的仓储接口.
+// 只读共享 PostgreSQL 媒体索引并保存观看配置和查询弹幕.
 
 use std::path::{Path, PathBuf};
 
-use sqlx::SqlitePool;
+use anyhow::{ensure, Context, Result};
+use sqlx::{postgres::{PgConnectOptions, PgPoolOptions, PgSslMode}, PgPool, Row};
 
-use crate::models::{MediaConfigs, ScannedFile};
+use crate::{
+    config::PostgresConfig,
+    models::{DanmakuComment, MediaConfigs},
+};
 
+/// 返回媒体列表中的内容身份, 容器路径, 文件大小, 观看配置和 episode ID.
+pub(crate) type MediaPathList = Vec<MediaPathRecord>;
 
-use anyhow::{Context, Result};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+/// 描述已完成 PostgreSQL 索引的一条媒体路径.
+#[derive(Debug, Clone)]
+pub(crate) struct MediaPathRecord {
+    /// 完整 SHA-256 的 64 位小写十六进制内容身份.
+    pub(crate) file_id: String,
+    /// 容器内媒体绝对路径.
+    pub(crate) path: PathBuf,
+    /// 逻辑路径登记的文件大小.
+    pub(crate) file_size: i64,
+    /// 按 SHA-256 共享的播放位置和流选择.
+    pub(crate) configs: MediaConfigs,
+    /// 大于 0 的 DandanPlay episode ID, NULL 和 -1 映射为 None.
+    pub(crate) episode_id: Option<i64>,
+}
 
-type SqlxErr = sqlx::Error; // 为 sqlx::Error 定义别名, 便于统一管理错误类型.
+/// 描述缓存和 metadata 查询使用的媒体路径及数据库大小.
+#[derive(Debug, Clone)]
+pub(crate) struct MediaSourceRecord {
+    /// 完整 SHA-256 的 64 位小写十六进制内容身份.
+    pub(crate) file_id: String,
+    /// 容器内媒体绝对路径.
+    pub(crate) path: PathBuf,
+    /// path 表登记的文件大小.
+    pub(crate) path_size: i64,
+    /// media_file 表登记的文件大小.
+    pub(crate) media_size: i64,
+    /// 按内容共享的播放位置和流选择.
+    pub(crate) configs: MediaConfigs,
+}
 
-/// 保存媒体列表所需的内容标识, 路径, 播放配置和剧集关联.
-type MediaPathList = Vec<(String, PathBuf, MediaConfigs, Option<i64>)>;
-type PathAndIdentityList = Vec<(PathBuf, String)>;
-type OptionIdAndConfigs = Option<(String, MediaConfigs)>;
-type PathConfigsList = Vec<(PathBuf, MediaConfigs)>;
-
-#[cfg(test)]
-#[path = "../tests/db.rs"]
-mod tests;
-
-/// 保存数据库连接池, 不持有其他业务管理器.
+/// 保存 PostgreSQL 连接池, 当前逻辑 folder 和容器媒体根目录.
 pub(crate) struct DatabaseManager {
-    /// 当前数据库唯一连接池.
-    pool: SqlitePool,
+    /// 当前服务唯一 PostgreSQL 连接池.
+    pool: PgPool,
+    /// anime-tool 为当前挂载维护的逻辑 folder ID.
+    folder_id: String,
+    /// 当前容器媒体根目录, 通常为 `/media`.
+    media_root: PathBuf,
 }
 
 impl DatabaseManager {
+    /// 建立 PostgreSQL 连接并只读验证运行所需的共享表结构.
+    pub(crate) async fn initialize(
+        config: &PostgresConfig,
+        folder_id: String,
+        media_root: PathBuf,
+    ) -> Result<Self> {
+        let options = PgConnectOptions::new()
+            .host(&config.host)
+            .port(config.port)
+            .username(&config.username)
+            .password(&config.password)
+            .database(&config.database)
+            .ssl_mode(PgSslMode::Prefer);
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await
+            .context("cannot connect to PostgreSQL")?;
+        let manager = Self { pool, folder_id, media_root };
+        manager.validate_schema().await?;
+        Ok(manager)
+    }
 
-    /// 初始化 schema 并为现有媒体表增补剧集字段, 不接受不兼容的旧身份结构.
-    pub(crate) async fn initialize(path: &Path) -> Result<Self> {
-        let options = SqliteConnectOptions::new()
-            .filename(path).create_if_missing(true).foreign_keys(true);
-        let pool = SqlitePoolOptions::new().max_connections(5).connect_with(options).await?;
-        let mut transaction = pool.begin().await?;
-        sqlx::raw_sql(include_str!("../sql/init.sql")).execute(&mut *transaction).await?;
-        sqlx::query("SELECT media_id, position, video_stream_index, audio_stream_index, subtitle_stream_index FROM file LIMIT 0")
-            .execute(&mut *transaction).await
-            .context("incompatible database schema; back up and remove the old main.db before restarting")?;
-        let has_episode_id: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('file') WHERE name = 'episode_id')",
-        ).fetch_one(&mut *transaction).await?;
-        if !has_episode_id {
-            sqlx::query("ALTER TABLE file ADD COLUMN episode_id INTEGER CHECK (episode_id > 0)")
-                .execute(&mut *transaction).await?;
+    /// 关闭连接池并等待正在使用的连接归还.
+    pub(crate) async fn shutdown(&self) {
+        self.pool.close().await;
+    }
+
+    /// 只通过 SELECT 验证媒体索引和弹幕表字段, 不管理共享 schema.
+    async fn validate_schema(&self) -> Result<()> {
+        sqlx::query(
+            "SELECT p.folder_id, p.related_path, p.file_size, pf.file_sha256, \
+             mf.file_size, mf.ddp_epi_id, mf.watch_position, mf.video_stream_index, \
+             mf.audio_stream_index, mf.subtitle_stream_index \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .context("PostgreSQL media_file/path_file/path schema is incompatible")?;
+        sqlx::query(
+            "SELECT ddp_epi_id, cid, appear_time, mode, color, user_id, content \
+             FROM public.dandanplay_danmaku LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .context("PostgreSQL dandanplay_danmaku schema is incompatible")?;
+        Ok(())
+    }
+
+    /// 读取当前 folder 已完整建立 SHA-256 关联的媒体列表.
+    pub(crate) async fn list_paths_with_configs(&self) -> Result<MediaPathList, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+             p.file_size, mf.watch_position, mf.video_stream_index, \
+             mf.audio_stream_index, mf.subtitle_stream_index, \
+             CASE WHEN mf.ddp_epi_id > 0 THEN mf.ddp_epi_id ELSE NULL END AS episode_id \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             WHERE p.folder_id = $1 \
+               AND lower(p.related_path) ~ \
+                 '\\.(mp4|mkv|avi|mov|m4v|webm|ts|m2ts|mts|wmv|flv|mpg|mpeg|vob|ogv|3gp)$' \
+             ORDER BY p.related_path COLLATE \"C\"",
+        )
+        .bind(&self.folder_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let related_path: String = row.try_get("related_path")?;
+                validate_related_path(&related_path)
+                    .map_err(|_| sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()))?;
+                let configs = MediaConfigs {
+                    position: row.try_get("watch_position")?,
+                    video_stream_index: row.try_get("video_stream_index")?,
+                    audio_stream_index: row.try_get("audio_stream_index")?,
+                    subtitle_stream_index: row.try_get("subtitle_stream_index")?,
+                };
+                Ok(MediaPathRecord {
+                    file_id: row.try_get("file_id")?,
+                    path: self.media_root.join(related_path),
+                    file_size: row.try_get("file_size")?,
+                    configs,
+                    episode_id: row.try_get("episode_id")?,
+                })
+            })
+            .collect()
+    }
+
+    /// 按 SHA-256 查找当前 folder 中排序后的源路径副本.
+    pub(crate) async fn paths_with_configs_by_id(
+        &self,
+        file_id: &str,
+    ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
+        let hash = decode_sha256(file_id)?;
+        let rows = sqlx::query(
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+             p.file_size AS path_size, mf.file_size AS media_size, \
+             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
+             mf.subtitle_stream_index \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             WHERE p.folder_id = $1 AND pf.file_sha256 = $2 \
+             ORDER BY p.related_path COLLATE \"C\"",
+        )
+        .bind(&self.folder_id)
+        .bind(hash.to_vec())
+        .fetch_all(&self.pool)
+        .await?;
+        self.map_source_rows(rows)
+    }
+
+    /// 按当前 folder 的逻辑路径读取已登记的媒体身份和播放配置.
+    pub(crate) async fn source_by_path(&self, path: &Path) -> Result<Option<MediaSourceRecord>, sqlx::Error> {
+        let related_path = self.related_path(path)?;
+        let row = sqlx::query(
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+             p.file_size AS path_size, mf.file_size AS media_size, \
+             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
+             mf.subtitle_stream_index \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             WHERE p.folder_id = $1 AND p.related_path = $2",
+        )
+        .bind(&self.folder_id)
+        .bind(related_path)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| self.map_source_row(row)).transpose()
+    }
+
+    /// 批量解析缓存身份对应的路径, 避免逐缓存查询 PostgreSQL.
+    pub(crate) async fn sources_by_ids(
+        &self,
+        file_ids: &[String],
+    ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
+        let hashes = file_ids.iter().map(|file_id| decode_sha256(file_id))
+            .collect::<Result<Vec<_>, _>>()?;
+        if hashes.is_empty() {
+            return Ok(Vec::new());
         }
-        transaction.commit().await?;
-        Ok(Self { pool })
+        let hash_values = hashes.iter().map(|hash| hash.to_vec()).collect::<Vec<_>>();
+        let rows = sqlx::query(
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+             p.file_size AS path_size, mf.file_size AS media_size, \
+             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
+             mf.subtitle_stream_index \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             WHERE p.folder_id = $1 AND pf.file_sha256 = ANY($2::bytea[]) \
+             ORDER BY pf.file_sha256, p.related_path COLLATE \"C\"",
+        )
+        .bind(&self.folder_id)
+        .bind(hash_values)
+        .fetch_all(&self.pool)
+        .await?;
+        self.map_source_rows(rows)
     }
 
-    /// 等待全部数据库连接关闭.
-    pub(crate) async fn shutdown(&self) { self.pool.close().await; }
-
-    /// 只读取数据库, 返回所有路径及共享播放配置和剧集 ID.
-    pub(crate) async fn list_paths_with_configs(&self)
-    -> Result<MediaPathList, SqlxErr>
-    {
-        let sql = "
-            SELECT fp.media_id,
-                   fp.path,
-                   f.position,
-                   f.video_stream_index,
-                   f.audio_stream_index,
-                   f.subtitle_stream_index,
-                   f.episode_id
-            FROM file_path AS fp
-            JOIN file AS f ON f.media_id = fp.media_id ORDER BY fp.path
-        ";
-        /// 对应路径, 播放字段和可空剧集 ID 的查询结果.
-        type Row = (String, String, Option<f64>, Option<i32>, Option<i32>, Option<i32>, Option<i64>);
-
-        let rows = sqlx::query_as::<_, Row>(sql).fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(|(media_id, path, po, v_s, a_s, s_s, episode_id)|(
-            media_id,
-            PathBuf::from(path),
-            MediaConfigs {
-                position: po,
-                video_stream_index: v_s,
-                audio_stream_index: a_s,
-                subtitle_stream_index: s_s
-            },
-            episode_id,
-        )).collect())
-    }
-
-    /// 根据内容 ID 返回排序后的路径副本和共享配置.
-    pub(crate) async fn paths_with_configs_by_id(&self, media_id: &str) -> Result<PathConfigsList, SqlxErr> {
-        type Row = (String, Option<f64>, Option<i32>, Option<i32>, Option<i32>);
-        let rows = sqlx::query_as::<_, Row>(
-            "SELECT fp.path, f.position, f.video_stream_index, f.audio_stream_index, f.subtitle_stream_index \
-             FROM file_path AS fp JOIN file AS f ON f.media_id = fp.media_id \
-             WHERE fp.media_id = ? ORDER BY fp.path",
-        ).bind(media_id).fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(|(path, position, video, audio, subtitle)| (
-            PathBuf::from(path),
-            MediaConfigs {
-                position,
-                video_stream_index: video,
-                audio_stream_index: audio,
-                subtitle_stream_index: subtitle,
-            },
-        )).collect())
-    }
-
-    /// 返回所有路径
-    pub(crate) async fn list_paths(&self) -> Result<PathAndIdentityList, SqlxErr> {
-       type Row = (String, String);
-       let sql = "SELECT path, media_id FROM file_path ORDER BY path";
-       let rows = sqlx::query_as::<_, Row>(sql).fetch_all(&self.pool).await?;
-       Ok(rows.into_iter().map(|(path, media_id)| (PathBuf::from(path), media_id)).collect())
-    }
-
-    /// 按稳定路径顺序查找同内容副本, 由调用方跳过已经消失的源文件.
-    pub(crate) async fn paths_by_media_id(&self, media_id: &str) -> Result<Vec<PathBuf>, SqlxErr> {
-        let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM file_path WHERE media_id = ? ORDER BY path")
-            .bind(media_id).fetch_all(&self.pool).await?;
-        Ok(paths.into_iter().map(PathBuf::from).collect())
-    }
-
-    /// 根据路径获取身份和配置
-    pub(crate) async fn get_file_by_path(&self, path: &Path)
-    -> Result<OptionIdAndConfigs, SqlxErr>
-    {
-        let path = path.to_str().ok_or_else(|| sqlx::Error::Protocol(format!("non-UTF-8 media path: {}", path.display())))?;
-
-        let sql = "
-            SELECT f.media_id,
-                   f.position,
-                   f.video_stream_index,
-                   f.audio_stream_index,
-                   f.subtitle_stream_index
-            FROM file AS f
-            JOIN file_path AS fp ON fp.media_id = f.media_id
-            WHERE fp.path = ?
-        ";
-        type Row = (String, Option<f64>, Option<i32>, Option<i32>, Option<i32>);
-        let rows = sqlx::query_as::<_, Row>(sql).bind(path).fetch_optional(&self.pool).await?;
-        Ok(rows.map(|(id, pos, v_s, a_s, s_s)| (
-            id,
-            MediaConfigs {
-                position: pos,
-                video_stream_index: v_s,
-                audio_stream_index: a_s,
-                subtitle_stream_index: s_s
-            }
-        )))
-    }
-
-    /// 设置指定路径的播放配置
-    pub(crate) async fn
-    save_configs_by_path(&self, path: &Path, configs: &MediaConfigs)
-    -> Result<(), SqlxErr>
-    {
-        let path = path.to_str().ok_or_else(|| SqlxErr::Protocol(format!("non-UTF-8 media path: {}", path.display())))?;
-
-        let sql = "
-            UPDATE file SET
-                position = ?,
-                video_stream_index = ?,
-                audio_stream_index = ?,
-                subtitle_stream_index = ?
-            WHERE media_id = (SELECT media_id FROM file_path WHERE path = ?)
-        ";
-        let result = sqlx::query(sql)
+    /// 原子替换当前路径对应内容的观看位置和三个流索引.
+    pub(crate) async fn save_configs_by_path(
+        &self,
+        path: &Path,
+        configs: &MediaConfigs,
+    ) -> Result<(), sqlx::Error> {
+        let related_path = self.related_path(path)?;
+        let updated = sqlx::query_scalar::<_, String>(
+            "UPDATE public.media_file AS mf SET \
+             watch_position = $3, video_stream_index = $4, \
+             audio_stream_index = $5, subtitle_stream_index = $6 \
+             FROM public.path AS p \
+             JOIN public.path_file AS pf \
+               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
+             WHERE p.folder_id = $1 AND p.related_path = $2 \
+               AND mf.file_sha256 = pf.file_sha256 \
+             RETURNING encode(mf.file_sha256, 'hex')",
+        )
+        .bind(&self.folder_id)
+        .bind(related_path)
         .bind(configs.position)
         .bind(configs.video_stream_index)
         .bind(configs.audio_stream_index)
         .bind(configs.subtitle_stream_index)
-        .bind(path)
-        .execute(&self.pool).await?;
-
-        if result.rows_affected() == 0 { Err(SqlxErr::RowNotFound) }
-        else { Ok(()) }
-    }
-
-    /// 读取指定内容的剧集关联, 缺失记录保留 RowNotFound 错误.
-    pub(crate) async fn episode_id(&self, media_id: &str) -> Result<Option<i64>, SqlxErr> {
-        sqlx::query_scalar("SELECT episode_id FROM file WHERE media_id = ?")
-            .bind(media_id).fetch_one(&self.pool).await
-    }
-
-    /// 单独保存或清空剧集 ID, 不修改任何播放配置.
-    pub(crate) async fn save_episode_id(&self, media_id: &str, episode_id: Option<i64>)
-    -> Result<Option<i64>, SqlxErr> {
-        sqlx::query_scalar(
-            "UPDATE file SET episode_id = ? WHERE media_id = ? \
-             AND EXISTS(SELECT 1 FROM file_path WHERE file_path.media_id = file.media_id) \
-             RETURNING episode_id",
-        ).bind(episode_id).bind(media_id).fetch_one(&self.pool).await
-    }
-
-    /// 仅更新仍绑定同一路径的内容, 唯一结果覆盖原 ID, None 保留写回时的关联.
-    pub(crate) async fn save_identified_episode_id(&self, media_id: &str, path: &Path, episode_id: Option<i64>)
-    -> Result<Option<i64>, SqlxErr> {
-        let path = path.to_str().ok_or_else(|| SqlxErr::Protocol(format!("non-UTF-8 media path: {}", path.display())))?;
-        sqlx::query_scalar(
-            "UPDATE file SET episode_id = COALESCE(?, episode_id) WHERE media_id = ? \
-             AND EXISTS(SELECT 1 FROM file_path WHERE path = ? AND file_path.media_id = file.media_id) \
-             RETURNING episode_id",
-        ).bind(episode_id).bind(media_id).bind(path).fetch_one(&self.pool).await
-    }
-
-    /// 在事务中替换路径的内容关联
-    pub(crate) async fn replace_scanned_path(&self, file: &ScannedFile)
-    -> Result<(), SqlxErr>
-    {
-        self.replace_scanned_paths(std::slice::from_ref(file), &[]).await
-    }
-
-    /// 删除已失效的路径
-    pub(crate) async fn delete_scanned_paths(&self, paths: &[PathBuf])
-    -> Result<(), SqlxErr>
-    {
-        self.replace_scanned_paths(&[], paths).await
-    }
-
-    /// 原子应用全量扫描结果
-    pub(crate) async fn
-    replace_scanned_paths(&self, new_files: &[ScannedFile], removed: &[PathBuf])
-    -> Result<(), SqlxErr>
-    {
-        let mut transaction = self.pool.begin().await?;
-
-        // 删除已失效的路径
-        for path in removed {
-            let path = path.to_str().ok_or_else(|| SqlxErr::Protocol(format!("non-UTF-8 media path: {}", path.display())))?;
-
-            sqlx::query("DELETE FROM file_path WHERE path = ?")
-            .bind(path).execute(&mut *transaction).await?;
+        .fetch_optional(&self.pool)
+        .await?;
+        if updated.is_some() {
+            Ok(())
+        } else {
+            Err(sqlx::Error::RowNotFound)
         }
-
-        for file in new_files {
-            let path = file.path.to_str().ok_or_else(|| SqlxErr::Protocol(format!("non-UTF-8 media path: {}", file.path.display())))?;
-
-            // 删除原有路径关联
-            sqlx::query("DELETE FROM file_path WHERE path = ?")
-            .bind(path).execute(&mut *transaction).await?;
-
-            // 插入文件表
-            sqlx::query("INSERT INTO file (media_id) VALUES (?) ON CONFLICT (media_id) DO NOTHING")
-            .bind(&file.media_id).execute(&mut *transaction).await?;
-
-            // 插入路径关联
-            sqlx::query("INSERT INTO file_path (media_id, path) VALUES (?, ?)")
-            .bind(&file.media_id).bind(path).execute(&mut *transaction).await?;
-        }
-
-        // 提交事务
-        transaction.commit().await
     }
+
+    /// 按 episode ID 读取可渲染弹幕并稳定按出现时间和 cid 排序.
+    pub(crate) async fn danmaku(
+        &self,
+        episode_id: i64,
+    ) -> Result<Vec<DanmakuComment>, sqlx::Error> {
+        sqlx::query(
+            "SELECT appear_time AS time, mode::integer AS mode, color, \
+             COALESCE(user_id::text, '') AS sender, cid::text AS comment_id, \
+             COALESCE(content, '') AS content \
+             FROM public.dandanplay_danmaku \
+             WHERE ddp_epi_id = $1 AND appear_time IS NOT NULL \
+             ORDER BY appear_time, cid",
+        )
+        .bind(episode_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let time: f64 = row.try_get("time")?;
+            let mode: i32 = row.try_get("mode")?;
+            let color: i32 = row.try_get("color")?;
+            if !time.is_finite() || time < 0.0 || mode < 0
+                || !(0..=0xFF_FFFF).contains(&color)
+            {
+                return Err(sqlx::Error::Protocol("invalid DandanPlay comment fields".to_owned()));
+            }
+            Ok(DanmakuComment {
+                time,
+                mode: u32::try_from(mode)
+                    .map_err(|error| sqlx::Error::Protocol(error.to_string()))?,
+                color: u32::try_from(color)
+                    .map_err(|error| sqlx::Error::Protocol(error.to_string()))?,
+                sender: row.try_get("sender")?,
+                comment_id: row.try_get("comment_id")?,
+                content: row.try_get("content")?,
+            })
+        })
+        .collect()
+    }
+
+    /// 校验源文件位于媒体根目录内且大小同时符合两张索引表.
+    pub(crate) async fn resolve_source_file(&self, source: &MediaSourceRecord) -> Result<PathBuf> {
+        let media_root = tokio::fs::canonicalize(&self.media_root)
+            .await
+            .context("media root is unavailable")?;
+        let path = tokio::fs::canonicalize(&source.path)
+            .await
+            .with_context(|| format!("media file is unavailable: {}", source.path.display()))?;
+        ensure!(path.starts_with(&media_root), "media path resolves outside /media");
+        let metadata = tokio::fs::metadata(&path).await?;
+        ensure!(metadata.is_file(), "media path is not a regular file");
+        ensure!(
+            i64::try_from(metadata.len()).ok() == Some(source.path_size)
+                && source.path_size == source.media_size,
+            "media file size does not match PostgreSQL index"
+        );
+        Ok(path)
+    }
+
+    /// 将数据库逻辑相对路径安全地转换为容器媒体路径.
+    fn map_source_row(&self, row: sqlx::postgres::PgRow) -> Result<MediaSourceRecord, sqlx::Error> {
+        let related_path: String = row.try_get("related_path")?;
+        validate_related_path(&related_path)
+            .map_err(|_| sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()))?;
+        Ok(MediaSourceRecord {
+            file_id: row.try_get("file_id")?,
+            path: self.media_root.join(related_path),
+            path_size: row.try_get("path_size")?,
+            media_size: row.try_get("media_size")?,
+            configs: MediaConfigs {
+                position: row.try_get("watch_position")?,
+                video_stream_index: row.try_get("video_stream_index")?,
+                audio_stream_index: row.try_get("audio_stream_index")?,
+                subtitle_stream_index: row.try_get("subtitle_stream_index")?,
+            },
+        })
+    }
+
+    /// 映射查询结果并拒绝不符合逻辑路径契约的数据库行.
+    fn map_source_rows(
+        &self,
+        rows: Vec<sqlx::postgres::PgRow>,
+    ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
+        rows.into_iter().map(|row| {
+            let related_path: String = row.try_get("related_path")?;
+            if validate_related_path(&related_path).is_err() {
+                return Err(sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()));
+            }
+            self.map_source_row(row)
+        }).collect()
+    }
+
+    /// 将容器绝对路径转换为当前 folder 的数据库逻辑相对路径.
+    fn related_path(&self, path: &Path) -> Result<String, sqlx::Error> {
+        let relative = path.strip_prefix(&self.media_root)
+            .map_err(|_| sqlx::Error::Protocol("media path is outside /media".to_owned()))?;
+        let value = relative.to_str()
+            .ok_or_else(|| sqlx::Error::Protocol("media path must be valid UTF-8".to_owned()))?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        validate_related_path(&value)
+            .map_err(|_| sqlx::Error::Protocol("invalid media relative path".to_owned()))?;
+        Ok(value)
+    }
+}
+
+/// 检查数据库逻辑相对路径不包含绝对地址或目录跳转.
+fn validate_related_path(value: &str) -> Result<()> {
+    ensure!(
+        !value.is_empty()
+            && !value.starts_with('/')
+            && !value.ends_with('/')
+            && !value.contains('\\')
+            && !value.contains('\0')
+            && !value.split('/').any(|part| part.is_empty() || matches!(part, "." | "..")),
+        "invalid database related_path"
+    );
+    Ok(())
+}
+
+/// 将 64 位小写或大写十六进制 SHA-256 解码为 PostgreSQL bytea 值.
+fn decode_sha256(value: &str) -> Result<[u8; 32], sqlx::Error> {
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(sqlx::Error::Protocol("file_id must be a SHA-256 hex string".to_owned()));
+    }
+    let mut hash = [0; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let text = std::str::from_utf8(pair)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        hash[index] = u8::from_str_radix(text, 16)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+    }
+    Ok(hash)
 }

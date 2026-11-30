@@ -10,7 +10,7 @@ fn cache_descriptor_round_trips_and_keeps_ordered_identity() {
     let spec = crate::testing::spec();
     let expected = format!(
         "{{\"media_id\":\"{}\",\"video_stream_index\":0,\"audio_stream_index\":1,\"subtitle_stream_index\":null,\"version\":\"{}\"}}",
-        "a".repeat(32), crate::constants::CACHE_VERSION,
+        "a".repeat(64), crate::constants::CACHE_VERSION,
     );
     assert_eq!(spec.descriptor().unwrap(), expected.as_bytes());
     assert_eq!(CacheSpec::from_descriptor(expected.as_bytes()).unwrap(), spec);

@@ -6,14 +6,31 @@ services:
     # 为 HTTP 请求结束和媒体子进程回收保留时间.
     stop_grace_period: 40s
     ports:
-      - "${PORT}:8080"
-    # 只向容器传递识别认证参数, 两项留空时保留本地功能.
+      - "${PORT:?Set PORT}:8080"
+    # 通过环境变量配置 PostgreSQL 和服务运行参数, 不向镜像写入凭据.
     environment:
-      DANDAN_APP_ID: "${DANDAN_APP_ID:-}"
-      DANDAN_APP_SECRET: "${DANDAN_APP_SECRET:-}"
+      PG_HOST: "${PG_HOST:?Set PG_HOST}"
+      PG_PORT: "${PG_PORT:?Set PG_PORT}"
+      PG_USER: "${PG_USER:?Set PG_USER}"
+      PG_PASSWORD: "${PG_PASSWORD:?Set PG_PASSWORD}"
+      PG_DB: "${PG_DB:?Set PG_DB}"
+      MEDIA_FOLDER_ID: "${MEDIA_FOLDER_ID:?Set MEDIA_FOLDER_ID}"
+      DEFAULT_DARK_MODE: "${DEFAULT_DARK_MODE:-true}"
+      MAX_PROCESSES: "${MAX_PROCESSES:-2}"
+      FFMPEG_THREADS: "${FFMPEG_THREADS:-2}"
+      MAX_TOTAL_FFMPEG_THREADS: "${MAX_TOTAL_FFMPEG_THREADS:-16}"
+      STARTUP_TIMEOUT_SECONDS: "${STARTUP_TIMEOUT_SECONDS:-90}"
+      DANMAKU_ENABLED: "${DANMAKU_ENABLED:-true}"
+      DANMAKU_FONT_SIZE: "${DANMAKU_FONT_SIZE:-28}"
+      DANMAKU_OUTLINE_WIDTH: "${DANMAKU_OUTLINE_WIDTH:-1.5}"
+      DANMAKU_OPACITY: "${DANMAKU_OPACITY:-0.9}"
+      DANMAKU_DISPLAY_AREA_PERCENT: "${DANMAKU_DISPLAY_AREA_PERCENT:-75}"
+      DANMAKU_TIME_OFFSET_SECONDS: "${DANMAKU_TIME_OFFSET_SECONDS:-0}"
     volumes:
-      - "${CONFIG_DIR}:/config"
-      - "${MEDIA_DIR}:/media:ro"
-      - "${DATA_DIR}:/data"
-      - "${CACHE_DIR:?Set CACHE_DIR to an absolute cache directory}:/cache"
+      - "${MEDIA_DIR:?Set MEDIA_DIR}:/media:ro"
+      - "anime-server-cache:/cache"
     restart: unless-stopped
+
+# 使用 Docker named volume 持久化 HLS 缓存.
+volumes:
+  anime-server-cache:

@@ -41,7 +41,6 @@ RUN apt-get update && \
 COPY --from=rust-builder /tmp/anime-server /app/anime-server
 COPY --from=frontend-builder /src/frontend/dist /app/web
 EXPOSE 8080
-ENV ANIME_SERVER_CONFIG=/config/config.json
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD ["/app/anime-server", "--healthcheck"]
 

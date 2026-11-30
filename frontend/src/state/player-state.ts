@@ -1,6 +1,6 @@
 
 // frontend/src/state/player-state.ts
-// 定义按路径访问媒体和查询缓存状态的前后端契约.
+// 定义 PostgreSQL 媒体索引, 弹幕查询和缓存状态的前后端契约.
 
 /** 描述容器内的单个媒体流. */
 export interface StreamInfo {
@@ -17,7 +17,6 @@ export interface StreamInfo {
   /** 是否为强制字幕. */
   is_forced: boolean;
 }
-
 /** 描述实时探测的媒体元数据. */
 export interface MediaMetadata {
   /** 原媒体有效播放时长秒数. */
@@ -52,30 +51,18 @@ export interface MediaInfo {
   configs: MediaConfigs;
 }
 
-/** 描述媒体列表中数据库登记的路径, 播放配置和剧集关联. */
+/** 描述媒体列表中数据库登记的路径, 文件大小和播放配置. */
 export interface MediaEntry {
   /** 数据库内容记录 ID. */
   file_id: string;
   /** 容器内媒体路径. */
   path: string;
+  /** 数据库登记的媒体大小字节数. */
+  file_size: number;
   /** 同内容路径共享的播放配置. */
   configs: MediaConfigs;
   /** 同内容路径共享的 DandanPlay 剧集 ID, null 表示尚未关联. */
   episode_id: number | null;
-}
-
-/** 描述独立于播放配置保存的剧集关联. */
-export interface MediaEpisode {
-  /** 后端确认的媒体内容标识. */
-  file_id: string;
-  /** 当前保存的剧集 ID, null 表示用户清空或未识别. */
-  episode_id: number | null;
-}
-
-/** 描述识别后的持久化结果, 区分唯一匹配与保留的原 ID. */
-export interface MediaIdentification extends MediaEpisode {
-  /** 本次是否取得并保存了唯一精确匹配. */
-  matched: boolean;
 }
 
 /** 描述可直接显示的单条弹幕, 标识字符串不丢失大整数精度. */
@@ -94,7 +81,7 @@ export interface DanmakuComment {
   content: string;
 }
 
-/** 描述服务端持久化的完整画面弹幕设置. */
+/** 描述服务端环境配置提供的画面弹幕默认设置. */
 export interface DanmakuSettings {
   /** 是否在视频画面显示已加载弹幕. */
   enabled: boolean;
@@ -114,7 +101,7 @@ export interface DanmakuSettings {
 export interface WebConfig {
   /** 默认页面主题是否为深色. */
   default_dark_mode: boolean;
-  /** 最近一次成功保存的弹幕设置. */
+  /** 服务端环境变量配置的弹幕默认值. */
   danmaku: DanmakuSettings;
 }
 
@@ -193,16 +180,4 @@ export interface CacheBuild {
   media_meta: MediaMetadata;
   /** 后端当前读取的播放配置. */
   media_configs: MediaConfigs;
-}
-
-/** 描述全量扫描对路径索引的变更. */
-export interface ScanChanges {
-  /** 新增路径数量. */
-  added: number;
-  /** 内容身份变更的路径数量. */
-  updated: number;
-  /** 删除路径数量. */
-  removed: number;
-  /** 扫描后的路径总数. */
-  total: number;
 }

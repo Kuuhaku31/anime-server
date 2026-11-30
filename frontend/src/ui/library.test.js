@@ -1,6 +1,6 @@
 
 // frontend/src/ui/library.test.js
-// 验证媒体展开和缓存时长共享按需 metadata, 媒体操作仅创建缓存.
+// 验证媒体展开和缓存时长共享按需 metadata, 媒体操作仅选择缓存源.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -130,7 +130,7 @@ function info(position = null, configs = {}) {
 /** 构造数据库返回的轻量路径列表条目. */
 function entry(path, fileId, position = null) {
   return {
-    file_id: fileId, path, episode_id: null,
+    file_id: fileId, path, file_size: 4096, episode_id: null,
     configs: { position, video_stream_index: null, audio_stream_index: null, subtitle_stream_index: null },
   };
 }
@@ -141,7 +141,7 @@ function dom() {
   globalThis.HTMLButtonElement = Button;
   globalThis.HTMLSelectElement = Select;
   globalThis.HTMLInputElement = Input;
-  const nodes = new Map(["#files", "#files-count", "#scan", "#files-sort"]
+  const nodes = new Map(["#files", "#files-count", "#library-refresh", "#files-sort", "#cache-source", "#cache-add"]
     .map((selector) => [selector, new Element(selector === "#files-sort" ? "select" : "div")]));
   globalThis.document = {
     querySelector: (selector) => nodes.get(selector),
@@ -194,8 +194,8 @@ test("initial selection prefers saved values and otherwise chooses each first st
 test("metadata loads on expand and cache creation sends the chosen query", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "path", setItem() {} };
-  const first = entry("/media/series/episode.mkv", "a".repeat(32));
-  const second = entry("/media/copies/episode.mkv", "a".repeat(32));
+  const first = entry("/media/series/episode.mkv", "a".repeat(64));
+  const second = entry("/media/copies/episode.mkv", "a".repeat(64));
   const queries = [];
   const requests = [];
   const errors = [];
@@ -223,7 +223,8 @@ test("metadata loads on expand and cache creation sends the chosen query", async
   const audio = select(row(container, first.path), "audio");
   audio.value = "off";
   container.emit("change", audio);
-  container.emit("click", action(row(container, first.path), "build"));
+  container.emit("click", action(row(container, first.path), "select-source"));
+  nodes.get("#cache-add").onclick();
   await new Promise(setImmediate);
   assert.deepEqual(queries, [{
     path: first.path, video_stream_index: 4, audio_stream_index: null, subtitle_stream_index: 3,
@@ -235,7 +236,7 @@ test("metadata loads on expand and cache creation sends the chosen query", async
 test("metadata errors are local and can be retried", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "name-asc", setItem() {} };
-  const file = entry("/media/series/episode.mkv", "b".repeat(32));
+  const file = entry("/media/series/episode.mkv", "b".repeat(64));
   let metadataCalls = 0;
   globalThis.fetch = async (url) => {
     if (url === "/api/media") return Response.json([file]);
@@ -266,7 +267,7 @@ test("metadata errors are local and can be retried", async () => {
 test("cache duration loading shares metadata without expanding source rows", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "path", setItem() {} };
-  const first = entry("/media/episode.mkv", "d".repeat(32));
+  const first = entry("/media/episode.mkv", "d".repeat(64));
   const copy = entry("/media/copy.mkv", first.file_id);
   let files = [first, copy];
   let metadataCalls = 0;
@@ -298,40 +299,39 @@ test("cache duration loading shares metadata without expanding source rows", asy
   await library.load();
   const container = nodes.get("#files");
   container.emit("click", row(container, added.path).children[0]);
-  assert.equal(action(row(container, added.path), "build").disabled, false);
+  assert.equal(action(row(container, added.path), "select-source").disabled, false);
   assert.equal(select(row(container, added.path), "video").value, "4");
   assert.equal(metadataCalls, 1);
 });
 
-// 重扫期间返回的旧 metadata 不得覆盖重新请求的总时长, 也不得清理新在途状态.
-test("rescan invalidates metadata already requested by a collapsed cache summary", async () => {
+// 刷新索引后旧身份的 metadata 响应不能覆盖新内容或新请求.
+test("library refresh invalidates metadata for a replaced content identity", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "path", setItem() {} };
-  const file = entry("/media/rescanned.mkv", "e".repeat(32));
+  const file = entry("/media/rescanned.mkv", "e".repeat(64));
+  const replacement = entry(file.path, "f".repeat(64));
+  let files = [file];
   const responses = [];
-  globalThis.fetch = async (url, options) => {
-    if (url === "/api/media") return Response.json([file]);
-    if (url === "/api/media/rescan") {
-      assert.equal(JSON.parse(options.body), file.path);
-      return Response.json(file);
-    }
-    assert.equal(url, `/api/media/${file.file_id}/metadata`);
+  globalThis.fetch = async (url) => {
+    if (url === "/api/media") return Response.json(files);
+    assert.ok([file.file_id, replacement.file_id].some((id) => url === `/api/media/${id}/metadata`));
     return new Promise((resolve) => { responses.push(resolve); });
   };
   const library = new Library(async () => {}, () => {});
   await library.load();
-  const old = library.ensureMetadata(file.path);
   const container = nodes.get("#files");
   container.emit("click", row(container, file.path).children[0]);
+  const old = library.ensureMetadata(file.path);
   assert.equal(responses.length, 1);
-  container.emit("click", action(row(container, file.path), "scan"));
+  files = [replacement];
+  nodes.get("#library-refresh").onclick();
   await until(() => responses.length === 2);
-  const current = library.ensureMetadata(file.path);
+  const current = library.ensureMetadata(replacement.path);
   assert.notEqual(current, old);
   responses[0](Response.json(info()));
   await old;
   assert.equal(library.info(file.path), null);
-  assert.equal(library.ensureMetadata(file.path), current);
+  assert.equal(library.ensureMetadata(replacement.path), current);
   const updated = info();
   updated.metadata.duration = 240;
   responses[1](Response.json(updated));

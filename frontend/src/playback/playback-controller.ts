@@ -2,7 +2,7 @@
 // frontend/src/playback/playback-controller.ts
 // 协调稳定缓存句柄, 本地播放位置和浏览器媒体引擎.
 
-import { getMediaMetadata, isAbort, playbackUrl, rescanMedia, saveConfigs, wait } from "../api/anime-server.ts";
+import { getMediaMetadata, isAbort, playbackUrl, saveConfigs, wait } from "../api/anime-server.ts";
 import { CacheStore } from "../state/cache-store.ts";
 import type { CacheEntry, MediaInfo, PlaybackMedia, PlaybackQuery, StreamSelection } from "../state/player-state.ts";
 import { MediaAdapter } from "./hls-adapter.ts";
@@ -132,16 +132,13 @@ export class PlaybackController extends EventTarget {
       signal.throwIfAborted();
       const entry = this.requireCache(handleId);
       if (!entry.source_path) throw new Error("Cache source media is unavailable");
-      const media = await rescanMedia(entry.source_path, signal);
-      signal.throwIfAborted();
-      if (!media) throw new Error("Cache source media was removed");
-      const info = await getMediaMetadata(media.file_id, signal);
+      const info = await getMediaMetadata(entry.spec.media_id, signal);
       signal.throwIfAborted();
       await this.caches.refresh();
       signal.throwIfAborted();
       const current = this.requireCache(handleId);
-      if (current.source_path !== media.path) throw new Error("Cache source changed. Refresh the cache list.");
-      this.file = [media.path, info];
+      if (current.source_path !== entry.source_path) throw new Error("Cache source changed. Refresh the cache list.");
+      this.file = [entry.source_path, info];
       this.info = info;
       this.useCache(current);
       const saved = this.info.configs.position ?? 0;
@@ -150,19 +147,11 @@ export class PlaybackController extends EventTarget {
     });
   }
 
-  /** 手动重试构建, 可先重新扫描源文件, 不自动循环重建失败任务. */
-  retry(probe = false): void {
+  /** 手动重试构建, 不再触发媒体扫描或索引写入. */
+  retry(): void {
     this.enqueue(async (signal) => {
       if (!this.file) return;
       const initialized = this.selection !== null;
-      if (probe) {
-        const entry = await rescanMedia(this.file[0], signal);
-        signal.throwIfAborted();
-        if (!entry) throw new Error("Media file was removed");
-        this.file = [entry.path, await getMediaMetadata(entry.file_id, signal)];
-        this.info = this.file[1];
-        this.selection = null;
-      }
       await this.build(initialized ? this.savedPosition : undefined, true, signal);
     });
   }

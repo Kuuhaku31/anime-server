@@ -10,7 +10,7 @@ import { CacheStore } from "./cache-store.ts";
 function entry(handleId = "a".repeat(32)) {
   return {
     handle_id: handleId, source_path: "/media/video.mkv",
-    spec: { media_id: "b".repeat(32), video_stream_index: 0, audio_stream_index: null, subtitle_stream_index: null, version: "test" },
+    spec: { media_id: "b".repeat(64), video_stream_index: 0, audio_stream_index: null, subtitle_stream_index: null, version: "test" },
     phase: "ready", buffered_until: 8, error: null,
     resources: { encoder_slots: 0, process_slots: 0, ffmpeg_threads: 0 },
   };
@@ -34,8 +34,8 @@ test("a late list response cannot resurrect a deleted cache", async (context) =>
   assert.equal(store.entries.size, 0);
 });
 
-// 重试不创建播放操作, 停止归零资源, 请求失败保留旧条目并显示诊断.
-test("retry stop and errors update only their cache entry", async (context) => {
+// 重试只更新缓存状态, 删除失败时保留旧条目并显示诊断.
+test("retry and errors update only their cache entry", async (context) => {
   context.mock.method(console, "error", () => {});
   const cache = entry();
   const store = new CacheStore();
@@ -49,20 +49,18 @@ test("retry stop and errors update only their cache entry", async (context) => {
       return Response.json({ cache: { ...cache, phase: "running",
         resources: { encoder_slots: 1, process_slots: 1, ffmpeg_threads: 2 } }, media: {} });
     }
+    if (options.method === "DELETE") return new Response("cannot delete cache", { status: 500 });
     return Response.json(cache);
   });
   await store.retry(cache.handle_id);
   assert.equal(store.resources.ffmpeg_threads, 2);
   assert.equal(store.entries.get(cache.handle_id).phase, "running");
-  await store.stop(cache.handle_id);
-  assert.equal(store.entries.get(cache.handle_id).phase, "ready");
-  assert.equal(store.resources.ffmpeg_threads, 0);
   fail = true;
   await assert.rejects(store.remove(cache.handle_id), /cannot delete cache/);
   assert.match(store.error, /cannot delete cache/);
   assert.equal(store.entries.size, 1);
   assert.equal(store.pending.size, 0);
-  assert.deepEqual(calls.map((call) => call.method), ["POST", "POST", "DELETE"]);
+  assert.deepEqual(calls.map((call) => call.method), ["POST", "DELETE"]);
 });
 
 // 构建响应晚于删除时, 只能重新拉取事实, 不能用旧构建快照复活条目.

@@ -191,25 +191,6 @@ impl CacheInstanceHandle {
         }
     }
 
-    /// 用户停止只保留已发布前缀, 等全部写入者退出后恢复为可续接阶段.
-    pub(super) async fn pause(&self) -> Result<()> {
-        {
-            let phase = self.phase.lock().await;
-            if !matches!(phase.as_ref(), Some(Phase::Running { .. } | Phase::Stopping { .. })) {
-                return Ok(());
-            }
-        }
-        self.stop().await?;
-        let mut phase = self.phase.lock().await;
-        if matches!(phase.as_ref(), Some(Phase::Stopping { .. })) {
-            let complete = process::read_playlist(&self.path).await?.is_some_and(|playlist| playlist.complete);
-            let next = if complete { Phase::Completed }
-                else { Phase::Ready { cancel: watch::channel(false).0 } };
-            transition(&mut phase, Some(next))?;
-        }
-        Ok(())
-    }
-
     /// 封闭句柄以阻止排队任务重新启动, 删除目录后允许管理器移除 Map 项.
     pub(super) async fn end(&self) -> Result<()> {
         loop {

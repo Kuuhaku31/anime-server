@@ -1,15 +1,12 @@
 
-
 // backend/src/models.rs
-// 定义媒体元数据, 播放配置, 媒体索引和稳定缓存身份.
+// 定义媒体元数据, 播放配置, 数据库弹幕和稳定缓存身份.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
-
-use crate::{constants::HASH_LIMIT, utils};
 
 #[cfg(test)]
 #[path = "../tests/models.rs"]
@@ -92,38 +89,21 @@ pub(crate) struct MediaConfigs {
 }
 
 
-/// 保存一次文件扫描得到的内容身份.
-#[derive(Debug)]
-pub(crate) struct ScannedFile {
-    /// 文件前 16 MiB 的 MD5 内容标识.
-    pub(crate) media_id: String,
-    /// 已通过媒体目录边界检查的绝对路径.
-    pub(crate) path: PathBuf,
-}
-
-impl ScannedFile {
-    /// 读取媒体文件前缀并计算内容标识, 由扫描器放入阻塞任务执行.
-    pub(crate) fn new(path: &Path) -> Result<Self> {
-        ensure!(path.is_absolute() && path.to_str().is_some()
-            && !path.components().any(|part| matches!(part, std::path::Component::ParentDir)),
-            "invalid absolute media path: {}", path.display());
-        ensure!(std::fs::metadata(path)?.is_file(), "not a media file: {}", path.display());
-        let media_id = utils::md5_hash_prefix(path, HASH_LIMIT).map_err(anyhow::Error::msg)?;
-        Ok(Self { media_id, path: path.to_owned() })
-    }
-}
-
-/// 汇总一次全量扫描对媒体索引的变更.
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct ScanChanges {
-    /// 新增路径数量.
-    pub(crate) added: u64,
-    /// 内容身份发生变化的路径数量.
-    pub(crate) updated: u64,
-    /// 已移除的失效路径数量.
-    pub(crate) removed: u64,
-    /// 扫描完成后的索引路径总数.
-    pub(crate) total: u64,
+/// 描述可直接发送给浏览器的单条数据库弹幕.
+#[derive(Debug, Serialize)]
+pub(crate) struct DanmakuComment {
+    /// 弹幕应出现的有限非负播放秒数.
+    pub(crate) time: f64,
+    /// 数据库中的弹幕模式编号.
+    pub(crate) mode: u32,
+    /// 24 位 RGB 颜色值.
+    pub(crate) color: u32,
+    /// 弹幕发送者 ID, 缺失时为空字符串.
+    pub(crate) sender: String,
+    /// 弹幕 cid 的十进制文本表示.
+    pub(crate) comment_id: Option<String>,
+    /// 弹幕正文, 缺失时为空字符串.
+    pub(crate) content: String,
 }
 
 /// 按媒体路径请求构建缓存, 不向后端传递等待位置或编码参数.
@@ -146,7 +126,7 @@ pub(crate) struct PlaybackQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CacheSpec {
-    /// 源媒体前 16 MiB 的 MD5 标识.
+    /// 源媒体完整内容的 SHA-256 十六进制标识.
     pub(crate) media_id: String,
     /// 实际使用的视频流索引.
     pub(crate) video_stream_index: i32,
@@ -159,7 +139,7 @@ pub(crate) struct CacheSpec {
 }
 
 impl CacheSpec {
-    /// 根据已验证的媒体身份和流选择构造缓存描述.
+    /// 根据数据库确认的 SHA-256 身份和流选择构造缓存描述.
     pub(crate) fn new(
         media_id: String, video_stream_index: i32, audio_stream_index: Option<i32>,
         subtitle_stream_index: Option<i32>, version: String,
@@ -172,7 +152,7 @@ impl CacheSpec {
         serde_json::from_slice(bytes)
     }
 
-    /// 对固定顺序且保留显式 null 的身份 JSON 计算 MD5.
+    /// 对固定顺序且保留显式 null 的身份 JSON 计算缓存句柄 MD5.
     pub(crate) fn handle_id(&self) -> Result<String, serde_json::Error> {
         Ok(format!("{:x}", Md5::digest(self.descriptor()?)))
     }

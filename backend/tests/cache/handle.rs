@@ -76,20 +76,6 @@ fn stopping_cannot_become_ready_with_a_live_worker() {
     assert!(transition(&mut current, Some(phase("ready"))).is_ok());
 }
 
-/// 用户停止不能取消非 Running 阶段的恢复, 也不能等待其接收端退出.
-#[tokio::test]
-async fn pause_does_not_cancel_loading_recovery() -> Result<()> {
-    let directory = crate::testing::TestDirectory::new();
-    let spec = crate::testing::spec();
-    let handle = CacheInstanceHandle::new(spec.clone(), spec.handle_id()?, directory.path.clone());
-    let (cancel, receiver) = watch::channel(false);
-    *handle.phase.lock().await = Some(Phase::Loading { started: true, cancel });
-    tokio::time::timeout(Duration::from_millis(100), handle.pause()).await??;
-    assert!(!*receiver.borrow());
-    assert_eq!(handle.snapshot().await?.phase, "loading");
-    Ok(())
-}
-
 /// 正在停止转码时仍可读取已发布前缀, 但不能读取清单外的分片.
 #[tokio::test]
 async fn stopping_keeps_published_assets_available() -> Result<()> {
@@ -107,8 +93,7 @@ async fn stopping_keeps_published_assets_available() -> Result<()> {
     }
     assert!(handle.media_path("segment_000001.m4s").await.is_err());
     assert!(handle.media_path("instance.json").await.is_err());
-    handle.pause().await?;
-    assert_eq!(handle.snapshot().await?.phase, "ready");
+    assert_eq!(handle.snapshot().await?.phase, "stopping");
     Ok(())
 }
 

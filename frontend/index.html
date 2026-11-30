@@ -19,7 +19,6 @@
         <p>Local video library</p>
       </div>
     </div>
-    <button id="scan" class="primary-button">Scan videos</button>
   </header>
   <main>
     <section class="panel player-panel" tabindex="0" aria-label="Video player">
@@ -90,7 +89,7 @@
           <p class="danmaku-settings-hint">Positive offset shows comments earlier. The area limit only affects scrolling comments. Busy lanes may be reused.</p>
           <div class="danmaku-settings-actions">
             <button id="danmaku-apply" type="submit">Apply</button>
-            <button id="danmaku-save" class="primary-button" type="button">Save</button>
+            <button id="danmaku-save" class="primary-button" type="button">Save in browser</button>
           </div>
         </fieldset>
         <p id="danmaku-settings-status" role="status">Loading saved settings...</p>
@@ -101,7 +100,6 @@
         <div id="error" role="alert"></div>
         <div id="error-actions" hidden>
           <button id="retry" type="button">Retry</button>
-          <button id="retry-probe" type="button">Rescan and retry</button>
         </div>
       </div>
       <div id="meta">Select a video from the library</div>
@@ -110,14 +108,18 @@
         <div class="danmaku-heading">
           <div>
             <h2 id="danmaku-title">Comments</h2>
-            <p id="danmaku-episode">DandanPlay episode ID: Not associated</p>
+            <p id="danmaku-episode">Database episode ID: Not associated</p>
           </div>
+          <label class="danmaku-episode-input">
+            <span>Episode ID</span>
+            <input id="danmaku-episode-input" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter episode ID" />
+          </label>
           <div class="danmaku-actions">
             <button id="danmaku-load" type="button" disabled>Load comments</button>
             <button id="danmaku-refresh" type="button" disabled>Refresh comments</button>
           </div>
         </div>
-        <p id="danmaku-status" class="danmaku-status" role="status">Select a media file to load comments.</p>
+        <p id="danmaku-status" class="danmaku-status" role="status">Select a media file or enter an episode ID.</p>
         <p id="danmaku-error" class="danmaku-error" role="alert"></p>
         <ol id="danmaku-list" class="danmaku-list" tabindex="0" aria-label="Comments ordered by playback time"></ol>
       </section>
@@ -129,7 +131,10 @@
           <span class="eyebrow">Sources</span>
           <h2>Media files</h2>
         </div>
-        <span id="files-count" class="count-badge">0</span>
+        <div class="files-heading-actions">
+          <span id="files-count" class="count-badge">0</span>
+          <button id="library-refresh" type="button">Refresh library</button>
+        </div>
       </div>
       <!-- 排序仅作用于浏览器列表, 不改变服务端文件地址或播放配置. -->
       <label class="library-sort">
@@ -155,6 +160,8 @@
       </div>
       <p id="cache-resources" class="cache-summary"></p>
       <p class="cache-hint">Worker permits, not CPU usage or browser decoding.</p>
+      <p id="cache-source" class="cache-hint">No media source selected.</p>
+      <button id="cache-add" class="primary-button cache-add-button" type="button" disabled>Add cache</button>
       <div id="cache-error" role="alert"></div>
       <div id="caches" class="cache-list"></div>
     </section>

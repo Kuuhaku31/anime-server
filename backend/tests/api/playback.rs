@@ -1,6 +1,6 @@
 
 // backend/tests/api/playback.rs
-// 验证 API 请求和响应契约以及缓存源路径查询.
+// 验证 API 请求, 响应契约和缓存播放模型.
 
 use super::*;
 
@@ -28,7 +28,6 @@ async fn media_mutation_requests_match_frontend_json() {
     assert_eq!(input.path, path);
     assert_eq!(input.configs.position, Some(12.5));
 }
-
 /// metadata 实际响应保持对象字段并隐藏内部探测信息.
 #[test]
 fn media_response_keeps_internal_probe_details_private() {
@@ -103,29 +102,4 @@ fn cache_responses_share_flat_snapshots() {
         cache: snapshot, media_meta: crate::testing::metadata(), media_configs: MediaConfigs::default(),
     };
     assert_eq!(serde_json::to_value(build).unwrap()["cache"], json);
-}
-
-/// 源查询使用稳定排序的现存副本, 文件缺失后回退到其他副本.
-#[tokio::test]
-async fn cache_sources_are_sorted_and_fall_back_to_existing_copies() -> anyhow::Result<()> {
-    let directory = crate::testing::TestDirectory::new();
-    let root = directory.path.join("media");
-    tokio::fs::create_dir(&root).await?;
-    let first = root.join("a.mkv");
-    let second = root.join("b.mkv");
-    tokio::fs::write(&first, b"source content").await?;
-    tokio::fs::copy(&first, &second).await?;
-    let database = DatabaseManager::initialize(&directory.path.join("main.db")).await?;
-    let scanner = ScannerManager::new(&root).await?;
-    let original = scanner.scan_one(&database, &first).await?.unwrap();
-    scanner.scan_one(&database, &second).await?;
-    assert_eq!(source_path(&original.media_id, &database, &scanner).await.unwrap(), Some(first.clone()));
-    tokio::fs::remove_file(&first).await?;
-    assert_eq!(source_path(&original.media_id, &database, &scanner).await.unwrap(), Some(second.clone()));
-    tokio::fs::write(&second, b"different content").await?;
-    scanner.scan_one(&database, &second).await?;
-    assert_eq!(source_path(&original.media_id, &database, &scanner).await.unwrap(), None);
-    assert_eq!(source_path("c".repeat(32).as_str(), &database, &scanner).await.unwrap(), None);
-    database.shutdown().await;
-    Ok(())
 }

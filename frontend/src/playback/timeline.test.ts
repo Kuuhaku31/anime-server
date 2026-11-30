@@ -16,7 +16,7 @@ test("cache generation shows verified time independently of playback and complet
   });
   assert.match(cacheProgress({ ...cache, phase: "loading" }, 120, resources).text, /^Preparing \/ queued/);
   assert.match(cacheProgress({ ...cache, phase: "ready" }, 120, resources).text, /^Ready/);
-  assert.match(cacheProgress({ ...cache, phase: "stopping" }, 120, resources).text, /^Stopping/);
+  assert.match(cacheProgress({ ...cache, phase: "stopping" }, 120, resources).text, /^Deleting/);
   assert.match(cacheProgress({ ...cache, phase: "failed" }, 120, resources).text, /^Generation failed/);
   const complete = cacheProgress({ ...cache, phase: "completed", buffered_until: 119.99 }, 120, resources);
   assert.equal(complete.percent, 100);

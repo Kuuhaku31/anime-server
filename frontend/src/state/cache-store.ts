@@ -2,7 +2,7 @@
 // frontend/src/state/cache-store.ts
 // 统一维护按 handle_id 索引的内存缓存列表和后台轮询.
 
-import { buildCache, deleteCache, listCache, retryCache, stopCache } from "../api/anime-server.ts";
+import { buildCache, deleteCache, listCache, retryCache } from "../api/anime-server.ts";
 import type { CacheBuild, CacheEntry, PlaybackQuery, WorkerResources } from "./player-state.ts";
 
 /** 为缓存列表与播放器提供同一份服务端快照, 不写入 localStorage. */
@@ -88,11 +88,6 @@ export class CacheStore extends EventTarget {
       this.update(response.cache);
       return response;
     });
-  }
-
-  /** 停止转码, 已发布前缀继续保留在列表中. */
-  async stop(handleId: string): Promise<void> {
-    await this.mutate(handleId, async () => { this.update(await stopCache(handleId)); });
   }
 
   /** 立即删除共享缓存, change 事件通知当前播放器解除引用. */

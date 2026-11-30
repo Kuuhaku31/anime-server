@@ -14,6 +14,7 @@ export class DanmakuPanel extends EventTarget {
     super();
     this.loadButton.onclick = () => { void this.load(false); };
     this.refreshButton.onclick = () => { void this.load(true); };
+    this.episodeInput.addEventListener("input", () => this.updateEpisodeInput());
     this.resizeObserver = new ResizeObserver(() => this.followPosition(true));
     this.resizeObserver.observe(this.list);
     window.addEventListener("pagehide", () => {
@@ -35,11 +36,13 @@ export class DanmakuPanel extends EventTarget {
   /** 同步媒体关联和播放位置, 切换媒体或关联时清空旧列表且不自动加载. */
   sync(path: string | null, episodeId: number | null, position: number): void {
     this.position = position;
-    if (this.path !== path || this.episodeId !== episodeId) {
+    if (this.path !== path || this.linkedEpisodeId !== episodeId) {
       this.operation?.abort();
       this.operation = null;
       this.path = path;
       this.episodeId = episodeId;
+      this.linkedEpisodeId = episodeId;
+      this.episodeInput.value = episodeId === null ? "" : String(episodeId);
       this.comments = null;
       this.dispatchEvent(new Event("change"));
       this.rows = [];
@@ -58,6 +61,8 @@ export class DanmakuPanel extends EventTarget {
   private list = element<HTMLOListElement>("#danmaku-list");
   /** 当前剧集 ID 标签. */
   private episode = element("#danmaku-episode");
+  /** 供用户直接输入或修改本次查询使用的剧集 ID. */
+  private episodeInput = element<HTMLInputElement>("#danmaku-episode-input");
   /** 已加载条数或当前操作说明. */
   private status = element("#danmaku-status");
   /** 局部错误区域, 不触发播放失败. */
@@ -72,6 +77,8 @@ export class DanmakuPanel extends EventTarget {
   private path: string | null = null;
   /** 当前源路径已保存的剧集 ID. */
   private episodeId: number | null = null;
+  /** 当前媒体从数据库读取的只读关联 ID. */
+  private linkedEpisodeId: number | null = null;
   /** 最近一次成功加载的数据, null 表示尚未加载. */
   private comments: DanmakuComment[] | null = null;
   /** 与弹幕索引一一对应的已渲染行, 时间更新不重建 DOM. */
@@ -87,9 +94,26 @@ export class DanmakuPanel extends EventTarget {
   /** 当前请求或响应校验错误, 成功后清空. */
   private error = "";
 
+  /** 输入变更立即清除旧剧集弹幕, 防止不同 ID 的列表混淆. */
+  private updateEpisodeInput(): void {
+    const raw = this.episodeInput.value.trim();
+    const parsed = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    this.episodeId = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+    this.operation?.abort();
+    this.operation = null;
+    this.comments = null;
+    this.rows = [];
+    this.active = -1;
+    this.error = "";
+    this.list.replaceChildren();
+    this.list.scrollTop = 0;
+    this.dispatchEvent(new Event("change"));
+    this.renderStatus();
+  }
+
   /** 保留已显示列表直到新响应成功, 被切换替代的请求不能修改新状态. */
   private async load(refresh: boolean): Promise<void> {
-    if (!this.path || this.episodeId === null || this.operation) return;
+    if (this.episodeId === null || this.operation) return;
     const episodeId = this.episodeId;
     const operation = new AbortController();
     this.operation = operation;
@@ -97,7 +121,7 @@ export class DanmakuPanel extends EventTarget {
     this.error = "";
     this.renderStatus();
     try {
-      const comments = await loadDanmaku(episodeId, refresh, operation.signal);
+      const comments = await loadDanmaku(episodeId, operation.signal);
       if (operation.signal.aborted || this.operation !== operation) return;
       const fragment = document.createDocumentFragment();
       const rows = comments.map((comment) => this.row(comment));
@@ -123,16 +147,16 @@ export class DanmakuPanel extends EventTarget {
   /** 只更新按钮和诊断, 播放位置改变不会重复宣读或重绘整份列表. */
   private renderStatus(): void {
     const pending = this.operation !== null;
-    const available = this.path !== null && this.episodeId !== null;
-    this.episode.textContent = `DandanPlay episode ID: ${this.episodeId ?? "Not associated"}`;
+    const available = this.episodeId !== null;
+    this.episode.textContent = `Database episode ID: ${this.path ? this.linkedEpisodeId ?? "Not associated" : "No media selected"}`;
     this.loadButton.disabled = !available || pending;
     this.refreshButton.disabled = !available || pending;
+    this.episodeInput.disabled = pending;
     this.loadButton.textContent = pending && !this.refreshing ? "Loading..." : "Load comments";
     this.refreshButton.textContent = pending && this.refreshing ? "Refreshing..." : "Refresh comments";
     this.panel.setAttribute("aria-busy", String(pending));
     this.diagnostic.textContent = this.error;
-    this.status.textContent = !this.path ? "Select a media file to load comments."
-      : this.episodeId === null ? "Save or identify an episode ID in the media list first."
+    this.status.textContent = this.episodeId === null ? "Enter a positive episode ID to load comments."
         : pending ? "Loading comments..."
           : this.comments === null ? "Comments not loaded. Use Load comments or Refresh comments."
             : this.comments.length ? `${this.comments.length} comments loaded. Following playback.`

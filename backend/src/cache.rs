@@ -145,13 +145,6 @@ impl CacheManager {
         handle.snapshot().await
     }
 
-    /// 停止当前生成并保留前缀, 随后可以显式重试续接.
-    pub(crate) async fn stop(&self, handle_id: &str) -> Result<CacheSnapshot> {
-        let handle = self.handle(handle_id).await?;
-        handle.pause().await?;
-        handle.snapshot().await
-    }
-
     /// 停止实例, 删除实际目录后才从句柄表移除.
     pub(crate) async fn remove(&self, handle_id: &str) -> Result<()> {
         let mut handles = self.handles.lock().await;
@@ -187,7 +180,7 @@ impl CacheManager {
             let descriptor = async {
                 let bytes = process::regular_bytes(&path.join("instance.json"), 64 * 1024).await?;
                 let spec = CacheSpec::from_descriptor(&bytes)?;
-                ensure!(utils::check_md5_ok(&spec.media_id) && spec.media_id == spec.media_id.to_ascii_lowercase()
+                ensure!(utils::check_sha256_ok(&spec.media_id) && spec.media_id == spec.media_id.to_ascii_lowercase()
                     && spec.video_stream_index >= 0 && spec.audio_stream_index.is_none_or(|index| index >= 0)
                     && spec.subtitle_stream_index.is_none_or(|index| index >= 0)
                     && spec.version == CACHE_VERSION && spec.handle_id()? == name,

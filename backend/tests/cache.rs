@@ -4,7 +4,7 @@
 
 use super::*;
 use std::path::Path;
-use crate::{models::ScannedFile, testing::{create_media, metadata, spec, wait_phase, TestDirectory}};
+use crate::testing::{create_media, metadata, spec, wait_phase, TestDirectory};
 
 /// 同一身份的并发请求只建立一个目录, 完成缓存可在没有源文件时恢复.
 #[tokio::test]
@@ -15,7 +15,7 @@ async fn concurrent_opens_share_one_handle_and_completed_cache_survives_restart(
     let processes = ProcessManager::new(2, 2);
     let metadata = processes.probe(&source).await?;
     let mut spec = spec();
-    spec.media_id = ScannedFile::new(&source)?.media_id;
+    spec.media_id = "b".repeat(64);
     let config = AppConfigManager { ffmpeg_threads: 1, ..AppConfigManager::default() };
     let root = directory.path.join("cache");
     let manager = CacheManager::new(root.clone(), &processes).await?;
@@ -65,7 +65,7 @@ async fn failed_generation_reloads_the_same_handle_on_retry() -> Result<()> {
     let processes = ProcessManager::new(2, 2);
     let metadata = processes.probe(&source).await?;
     let mut spec = spec();
-    spec.media_id = ScannedFile::new(&source)?.media_id;
+    spec.media_id = "c".repeat(64);
     let backup = directory.path.join("source.hidden");
     tokio::fs::rename(&source, &backup).await?;
     let manager = CacheManager::new(directory.path.join("cache"), &processes).await?;
@@ -93,7 +93,7 @@ async fn remove_cancels_queued_generation_and_prevents_late_writers() -> Result<
     let config = AppConfigManager::default();
     for iteration in 0..4 {
         let mut spec = spec();
-        spec.media_id = format!("{iteration:032x}");
+        spec.media_id = format!("{iteration:064x}");
         let snapshot = manager.build(spec, directory.path.join("missing.mkv"), metadata(), &config, &processes).await?;
         if iteration == 0 { wait_phase(&manager, &snapshot.handle_id, "running").await?; }
         assert_eq!(manager.status(&snapshot.handle_id).await?.resources, WorkerResources::default());
@@ -134,7 +134,7 @@ async fn recovered_partial_cache_appends_without_overwriting_the_prefix() -> Res
     let processes = ProcessManager::new(2, 2);
     let metadata = processes.probe(&source).await?;
     let mut spec = spec();
-    spec.media_id = ScannedFile::new(&source)?.media_id;
+    spec.media_id = "d".repeat(64);
     let config = AppConfigManager { ffmpeg_threads: 1, ..AppConfigManager::default() };
     let root = directory.path.join("cache");
     let manager = CacheManager::new(root.clone(), &processes).await?;
@@ -153,11 +153,14 @@ async fn recovered_partial_cache_appends_without_overwriting_the_prefix() -> Res
     let (_sender, mut cancel) = tokio::sync::watch::channel(false);
     let occupied = processes.encoding_budget(2, 2, &mut cancel).await?;
     manager.retry(&snapshot.handle_id, source.clone(), metadata.clone(), &config, &processes).await?;
-    let stopped = manager.stop(&snapshot.handle_id).await?;
-    assert_eq!(stopped.phase, "ready");
-    assert_eq!(stopped.buffered_until, 8.0);
-    assert_eq!(stopped.resources, WorkerResources::default());
+    manager.shutdown().await?;
     assert!(folder.exists());
+    drop(manager);
+    drop(occupied);
+    let manager = CacheManager::new(root.clone(), &processes).await?;
+    wait_phase(&manager, &snapshot.handle_id, "ready").await?;
+    assert_eq!(manager.status(&snapshot.handle_id).await?.buffered_until, 8.0);
+    assert_eq!(manager.status(&snapshot.handle_id).await?.resources, WorkerResources::default());
     manager.retry(&snapshot.handle_id, source.clone(), metadata.clone(), &config, &processes).await?;
     manager.shutdown().await?;
     assert_eq!(tokio::fs::read(folder.join("segment_000000.m4s")).await?, first);
@@ -168,7 +171,6 @@ async fn recovered_partial_cache_appends_without_overwriting_the_prefix() -> Res
     let manager = CacheManager::new(root, &processes).await?;
     wait_phase(&manager, &snapshot.handle_id, "ready").await?;
     assert_eq!(manager.status(&snapshot.handle_id).await?.buffered_until, 8.0);
-    drop(occupied);
     manager.retry(&snapshot.handle_id, source, metadata, &config, &processes).await?;
     wait_phase(&manager, &snapshot.handle_id, "completed").await?;
     assert_eq!(tokio::fs::read(folder.join("segment_000000.m4s")).await?, first);

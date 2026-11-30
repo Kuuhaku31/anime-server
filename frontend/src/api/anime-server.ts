@@ -1,10 +1,10 @@
 
 // frontend/src/api/anime-server.ts
-// 封装媒体配置, 剧集识别, 弹幕加载, 缓存管理和稳定句柄资源地址.
+// 封装 PostgreSQL 媒体接口, 弹幕查询, 缓存管理和稳定句柄资源地址.
 
 import type {
-  CacheBuild, CacheEntry, CacheList, DanmakuComment, DanmakuSettings, MediaConfigs, MediaEntry, MediaEpisode, MediaIdentification,
-  MediaInfo, PlaybackQuery, ScanChanges, WebConfig,
+  CacheBuild, CacheEntry, CacheList, DanmakuComment, MediaConfigs, MediaEntry,
+  MediaInfo, PlaybackQuery, WebConfig,
 } from "../state/player-state.ts";
 
 /** 保留服务端返回的 HTTP 状态和错误正文. */
@@ -42,11 +42,6 @@ export function getConfig(): Promise<WebConfig> {
   return request("/api/config");
 }
 
-/** 完整替换服务端弹幕设置, 成功响应表示配置已经写入磁盘. */
-export function saveDanmakuSettings(settings: DanmakuSettings): Promise<DanmakuSettings> {
-  return jsonRequest("/api/config/danmaku", settings, "PUT");
-}
-
 /** 获取数据库中的媒体路径和共享配置, 不触发媒体探测. */
 export function listMedia(): Promise<MediaEntry[]> {
   return request("/api/media");
@@ -57,29 +52,9 @@ export function getMediaMetadata(fileId: string, signal?: AbortSignal): Promise<
   return request(`/api/media/${encodeURIComponent(fileId)}/metadata`, { signal });
 }
 
-/** 请求全量扫描并返回索引变更. */
-export function scanMedia(): Promise<ScanChanges> {
-  return request("/api/media/scan", { method: "POST" });
-}
-
-/** 重扫指定路径并返回轻量数据库条目, 文件已经移除时返回 null. */
-export function rescanMedia(path: string, signal?: AbortSignal): Promise<MediaEntry | null> {
-  return jsonRequest("/api/media/rescan", path, "POST", signal);
-}
-
-/** 仅保存或清空剧集 ID, 不改动共享播放进度和轨道偏好. */
-export function saveMediaEpisode(fileId: string, episodeId: number | null): Promise<MediaEpisode> {
-  return jsonRequest(`/api/media/${encodeURIComponent(fileId)}/episode`, { episode_id: episodeId }, "PUT");
-}
-
-/** 将路径字符串发给后端, 由后端读取文件信息并调用识别 API. */
-export function identifyMedia(path: string): Promise<MediaIdentification> {
-  return jsonRequest("/api/media/identify", path);
-}
-
-/** 显式加载指定剧集的弹幕数组, 刷新标志要求后端跳过磁盘缓存. */
-export function loadDanmaku(episodeId: number, refresh: boolean, signal?: AbortSignal): Promise<DanmakuComment[]> {
-  return jsonRequest("/api/danmaku", { episode_id: episodeId, refresh }, "POST", signal);
+/** 按用户输入的剧集 ID 从 PostgreSQL 加载弹幕数组. */
+export function loadDanmaku(episodeId: number, signal?: AbortSignal): Promise<DanmakuComment[]> {
+  return request(`/api/danmaku/${encodeURIComponent(String(episodeId))}`, { signal });
 }
 
 /** 按路径保存完整播放配置, 卸载时允许使用 keepalive. */
@@ -108,11 +83,6 @@ export function getCache(handleId: string, signal?: AbortSignal): Promise<CacheE
 /** 由服务端解析同内容的源路径并重新构建已有缓存. */
 export function retryCache(handleId: string): Promise<CacheBuild> {
   return request(`/api/cache/${encodeURIComponent(handleId)}/retry`, { method: "POST" });
-}
-
-/** 停止转码并保留已经发布的缓存前缀. */
-export function stopCache(handleId: string): Promise<CacheEntry> {
-  return request(`/api/cache/${encodeURIComponent(handleId)}/stop`, { method: "POST" });
 }
 
 /** 立即停止并删除共享缓存, 不保护其他播放器的引用. */

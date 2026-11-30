@@ -1,8 +1,7 @@
 
 // frontend/src/ui/danmaku-settings.ts
-// 管理画面弹幕设置草稿, 当前页面预览和服务端持久化操作.
+// 管理画面弹幕设置草稿, 当前页面预览和浏览器本地保存.
 
-import { saveDanmakuSettings } from "../api/anime-server.ts";
 import type { DanmakuSettings } from "../state/player-state.ts";
 import { element } from "./controls.ts";
 
@@ -50,11 +49,26 @@ export class DanmakuSettingsPanel extends EventTarget {
   /** 首次读取配置后启用交互, 不使用可能与服务端不同的静默默认值. */
   initialize(settings: DanmakuSettings): void {
     validate(settings);
-    this.saved = { ...settings };
-    this.writeDraft(settings);
+    let initial = settings;
+    let storageError: string | null = null;
+    try {
+      const saved = localStorage.getItem(SETTINGS_KEY);
+      if (saved !== null) {
+        const parsed: unknown = JSON.parse(saved);
+        validate(parsed);
+        initial = parsed;
+      }
+    } catch (error) {
+      storageError = error instanceof Error
+        ? `Saved browser settings are invalid or unavailable: ${error.message}`
+        : "Saved browser settings are invalid or unavailable.";
+    }
+    this.saved = { ...initial };
+    this.writeDraft(initial);
     this.fields.disabled = false;
     this.toggle.disabled = false;
-    this.apply(settings);
+    this.apply(initial);
+    this.diagnostic.textContent = storageError ?? "";
   }
 
   /** 保持设置与播放器处于同一全屏元素内. */
@@ -144,7 +158,7 @@ export class DanmakuSettingsPanel extends EventTarget {
     this.dispatchEvent(new Event("change"));
   }
 
-  /** 保存成功后才更新预览和基线, 失败保留输入与原先已应用效果. */
+  /** 将完整设置写入 localStorage, 失败时保留输入和当前预览. */
   private async save(): Promise<void> {
     if (this.saving || !this.applied) return;
     try {
@@ -154,13 +168,12 @@ export class DanmakuSettingsPanel extends EventTarget {
       this.toggle.disabled = true;
       this.form.setAttribute("aria-busy", "true");
       this.diagnostic.textContent = "";
-      this.status.textContent = "Saving settings...";
-      const saved = await saveDanmakuSettings(settings);
-      validate(saved);
-      this.saved = { ...saved };
-      this.writeDraft(saved);
-      this.apply(saved);
-      this.status.textContent = "Saved to the server and applied. Other pages update after reload.";
+      this.status.textContent = "Saving settings in this browser...";
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      this.saved = { ...settings };
+      this.writeDraft(settings);
+      this.apply(settings);
+      this.status.textContent = "Saved in this browser and applied.";
     } catch (error) {
       this.status.textContent = "Not saved. The current preview is unchanged.";
       this.showError(error);
@@ -178,17 +191,22 @@ export class DanmakuSettingsPanel extends EventTarget {
   }
 }
 
+/** 浏览器中保存完整弹幕设置的 localStorage 键. */
+const SETTINGS_KEY = "anime-server.danmaku-settings";
+
 /** 与后端保持相同的完整设置和数值边界, 不用空值或默认值掩盖错误. */
-function validate(settings: DanmakuSettings): void {
-  if (!settings || typeof settings.enabled !== "boolean") throw new Error("Enabled must be a boolean.");
+function validate(settings: unknown): asserts settings is DanmakuSettings {
+  if (typeof settings !== "object" || settings === null) throw new Error("Settings must be an object.");
+  const values = settings as Record<string, unknown>;
+  if (typeof values.enabled !== "boolean") throw new Error("Enabled must be a boolean.");
   for (const [name, value, minimum, maximum] of [
-    ["Font size", settings.font_size, 12, 72],
-    ["Outline width", settings.outline_width, 0, 6],
-    ["Opacity", settings.opacity, 0.1, 1],
-    ["Scrolling area", settings.display_area_percent, 10, 100],
-    ["Time offset", settings.time_offset_seconds, -120, 120],
+    ["Font size", values.font_size, 12, 72],
+    ["Outline width", values.outline_width, 0, 6],
+    ["Opacity", values.opacity, 0.1, 1],
+    ["Scrolling area", values.display_area_percent, 10, 100],
+    ["Time offset", values.time_offset_seconds, -120, 120],
   ] as const) {
-    if (!Number.isFinite(value) || value < minimum || value > maximum) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maximum) {
       throw new Error(`${name} must be a finite number between ${minimum} and ${maximum}.`);
     }
   }

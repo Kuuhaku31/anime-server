@@ -6,15 +6,12 @@ use std::fs::File;
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
-use md5::Md5;
 use tokio::{io::AsyncWriteExt, process::Command};
 
 use crate::process::checked_output;
 use crate::constants::FALLBACK_FONT;
 
 use std::io::Read;
-use md5::Digest;
-
 
 /// 确认本机固定端口的 HTTP 健康接口可用.
 pub(crate) fn http_check() -> Result<()> {
@@ -58,27 +55,9 @@ pub(crate) fn check_md5_ok(input: &str) -> bool {
 }
 
 
-/// 读取文件指定长度前缀并计算 MD5 内容身份.
-pub(crate) fn md5_hash_prefix(path: &Path, limit: u64) -> Result<String, String> {
-
-    let mut file = File::open(path).map_err(|e| format!("failed to open {}: {}", path.display(), e))?;
-    let mut hasher = Md5::new();
-    let mut buffer = vec![0_u8; 1024 * 1024];
-    let mut remaining = limit;
-
-    while remaining > 0 {
-        let read_limit = usize::try_from(remaining.min(buffer.len() as u64)).map_err(|e| e.to_string())?;
-        let bytes_read = file
-            .read(&mut buffer[..read_limit])
-            .map_err(|e| format!("failed to read {}: {}", path.display(), e))?;
-        if bytes_read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..bytes_read]);
-        remaining -= bytes_read as u64;
-    }
-
-    Ok(format!("{:x}", hasher.finalize()))
+/// 检查稳定媒体身份是否为完整 SHA-256 十六进制值.
+pub(crate) fn check_sha256_ok(input: &str) -> bool {
+    input.len() == 64 && input.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 

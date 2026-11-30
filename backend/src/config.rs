@@ -1,229 +1,214 @@
 
 // backend/src/config.rs
-//! 管理启动配置, 环境认证参数和可原子保存的画面弹幕设置.
+// 从进程环境读取并校验服务, PostgreSQL 和弹幕默认配置.
+
+use std::env;
 
 use anyhow::{bail, ensure, Context, Result};
-use serde::{Deserialize, Serialize};
-use std::{env, fs, path::{Path, PathBuf}};
-use tokio::sync::RwLock;
 
 #[cfg(test)]
 #[path = "../tests/config.rs"]
 mod tests;
 
-/// 直接持有应用运行所需的全部配置.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+/// 保存 anime-server 启动所需的环境配置.
+#[derive(Clone)]
 pub(crate) struct AppConfigManager {
-    /// 控制前端默认是否启用深色模式.
+    /// 浏览器默认是否使用深色主题.
     pub(crate) default_dark_mode: bool,
-    /// 控制后台全量扫描的间隔秒数.
-    pub(crate) scan_interval_seconds: u64,
-    /// 控制媒体探测, 编码和校验共用的进程名额.
+    /// 媒体探测, 编码和校验共用的最大进程名额.
     pub(crate) max_processes: usize,
-    /// 控制单个编码任务的基础线程数.
+    /// 单个编码任务的基础线程数.
     pub(crate) ffmpeg_threads: usize,
-    /// 控制所有编码任务共用的线程预算.
+    /// 所有编码任务共用的线程预算.
     pub(crate) max_total_ffmpeg_threads: usize,
-    /// 控制媒体进程产出首个结果的超时时间秒数.
+    /// 媒体子进程产出首个结果的超时时间秒数.
     pub(crate) startup_timeout_seconds: u64,
-    /// 启动时加载的画面弹幕设置, 运行时值由 WebConfigManager 管理.
-    #[serde(deserialize_with = "deserialize_danmaku_defaults")]
+    /// 服务端提供给新浏览器会话的弹幕显示默认值.
     pub(crate) danmaku: DanmakuSettings,
-    /// 从环境变量读取的识别和弹幕凭据, 不参与 JSON 配置读写.
-    #[serde(skip)]
-    pub(crate) dandanplay: Option<DandanplayConfig>,
+    /// PostgreSQL 连接参数, 密码不会进入日志或序列化数据.
+    pub(crate) postgres: PostgresConfig,
+    /// anime-tool 为当前媒体挂载配置的逻辑 folder ID.
+    pub(crate) media_folder_id: String,
 }
 
-/// 描述完整的画面弹幕设置, HTTP 保存请求不允许省略字段.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+/// 保存由环境变量配置的 PostgreSQL 连接参数.
+#[derive(Clone)]
+pub(crate) struct PostgresConfig {
+    /// PostgreSQL 主机名或 IP 地址.
+    pub(crate) host: String,
+    /// PostgreSQL TCP 端口.
+    pub(crate) port: u16,
+    /// PostgreSQL 用户名.
+    pub(crate) username: String,
+    /// PostgreSQL 密码.
+    pub(crate) password: String,
+    /// PostgreSQL 数据库名.
+    pub(crate) database: String,
+}
+
+/// 描述前端画面弹幕显示的完整默认设置.
+#[derive(Debug, Clone, serde::Serialize)]
 pub(crate) struct DanmakuSettings {
-    /// 是否在视频画面上显示已加载弹幕.
+    /// 是否默认在视频画面显示已加载弹幕.
     pub(crate) enabled: bool,
     /// 使用 CSS 像素表示的弹幕字号.
     pub(crate) font_size: f64,
-    /// 文字边缘描边的 CSS 像素宽度, 0 表示关闭.
+    /// 文字边缘描边的 CSS 像素宽度.
     pub(crate) outline_width: f64,
     /// 填充和描边共用的不透明度.
     pub(crate) opacity: f64,
-    /// 滚动弹幕从画面顶部向下可使用的高度百分比.
+    /// 滚动弹幕可使用的画面高度百分比.
     pub(crate) display_area_percent: f64,
-    /// 加到视频时间的秒数, 正值让弹幕提前出现.
+    /// 加到视频时间的秒数, 正值使弹幕提前显示.
     pub(crate) time_offset_seconds: f64,
 }
 
-/// 单独管理可热更新的 Web 设置, 不改变启动期进程和线程预算.
-pub(crate) struct WebConfigManager {
-    /// 已解析为绝对路径的配置文件, 原子替换始终发生在同一目录.
-    path: PathBuf,
-    /// 最近一次成功保存的设置, 写锁同时串行化磁盘发布.
-    danmaku: RwLock<DanmakuSettings>,
-}
-
-/// 保存仅从服务端环境获取的 DandanPlay 应用认证信息.
-#[derive(Clone)]
-pub(crate) struct DandanplayConfig {
-    /// 由 DandanPlay 分配的应用标识.
-    pub(crate) app_id: String,
-    /// 用于生成请求签名的应用密钥, 不发送给浏览器或上游接口.
-    pub(crate) app_secret: String,
+/// 为独立媒体管理器测试提供非生产连接参数和稳定运行默认值.
+impl Default for AppConfigManager {
+    fn default() -> Self {
+        Self {
+            default_dark_mode: true,
+            max_processes: 2,
+            ffmpeg_threads: 2,
+            max_total_ffmpeg_threads: 16,
+            startup_timeout_seconds: 90,
+            danmaku: DanmakuSettings {
+                enabled: true,
+                font_size: 28.0,
+                outline_width: 1.5,
+                opacity: 0.9,
+                display_area_percent: 75.0,
+                time_offset_seconds: 0.0,
+            },
+            postgres: PostgresConfig {
+                host: "127.0.0.1".to_owned(),
+                port: 5432,
+                username: "test".to_owned(),
+                password: "test".to_owned(),
+                database: "test".to_owned(),
+            },
+            media_folder_id: "test".to_owned(),
+        }
+    }
 }
 
 impl AppConfigManager {
-    /// 从 JSON 文件读取运行配置, 从环境变量读取认证参数并统一校验.
-    pub(crate) fn load(path: &Path) -> Result<Self> {
-        let content = fs::read_to_string(path)?;
-        let mut config: Self = serde_json::from_str(&content)?;
-        let app_id = optional_environment("DANDAN_APP_ID")?;
-        let app_secret = optional_environment("DANDAN_APP_SECRET")?;
-        config.dandanplay = match (app_id, app_secret) {
-            (None, None) => None,
-            (Some(app_id), Some(app_secret)) => Some(DandanplayConfig { app_id, app_secret }),
-            _ => bail!("DANDAN_APP_ID and DANDAN_APP_SECRET must be set together"),
+    /// 从容器进程环境读取所有运行配置并拒绝缺失或非法参数.
+    pub(crate) fn load() -> Result<Self> {
+        let postgres = PostgresConfig {
+            host: required_environment("PG_HOST")?,
+            port: required_environment("PG_PORT")?.parse::<u16>()
+                .context("PG_PORT must be a valid TCP port")?,
+            username: required_environment("PG_USER")?,
+            password: required_environment("PG_PASSWORD")?,
+            database: required_environment("PG_DB")?,
+        };
+        ensure!(postgres.port > 0, "PG_PORT must not be zero");
+
+        let media_folder_id = required_environment("MEDIA_FOLDER_ID")?;
+        ensure!(
+            !media_folder_id.is_empty()
+                && media_folder_id.len() <= 64
+                && media_folder_id.bytes().all(|byte|
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')),
+            "MEDIA_FOLDER_ID must contain 1..64 ASCII letters, digits, '_' or '-'"
+        );
+
+        let config = Self {
+            default_dark_mode: environment_or("DEFAULT_DARK_MODE", "true")?
+                .parse::<bool>().context("DEFAULT_DARK_MODE must be true or false")?,
+            max_processes: environment_or("MAX_PROCESSES", "2")?
+                .parse().context("MAX_PROCESSES must be an integer")?,
+            ffmpeg_threads: environment_or("FFMPEG_THREADS", "2")?
+                .parse().context("FFMPEG_THREADS must be an integer")?,
+            max_total_ffmpeg_threads: environment_or("MAX_TOTAL_FFMPEG_THREADS", "16")?
+                .parse().context("MAX_TOTAL_FFMPEG_THREADS must be an integer")?,
+            startup_timeout_seconds: environment_or("STARTUP_TIMEOUT_SECONDS", "90")?
+                .parse().context("STARTUP_TIMEOUT_SECONDS must be an integer")?,
+            danmaku: DanmakuSettings {
+                enabled: environment_or("DANMAKU_ENABLED", "true")?
+                    .parse().context("DANMAKU_ENABLED must be true or false")?,
+                font_size: environment_or("DANMAKU_FONT_SIZE", "28")?
+                    .parse().context("DANMAKU_FONT_SIZE must be a number")?,
+                outline_width: environment_or("DANMAKU_OUTLINE_WIDTH", "1.5")?
+                    .parse().context("DANMAKU_OUTLINE_WIDTH must be a number")?,
+                opacity: environment_or("DANMAKU_OPACITY", "0.9")?
+                    .parse().context("DANMAKU_OPACITY must be a number")?,
+                display_area_percent: environment_or("DANMAKU_DISPLAY_AREA_PERCENT", "75")?
+                    .parse().context("DANMAKU_DISPLAY_AREA_PERCENT must be a number")?,
+                time_offset_seconds: environment_or("DANMAKU_TIME_OFFSET_SECONDS", "0")?
+                    .parse().context("DANMAKU_TIME_OFFSET_SECONDS must be a number")?,
+            },
+            postgres,
+            media_folder_id,
         };
         config.validate()?;
         Ok(config)
     }
 
-    /// 校验扫描周期, 并发, 线程, 超时及可选 DandanPlay 凭据.
+    /// 校验进程预算, 启动超时和弹幕默认值.
     pub(crate) fn validate(&self) -> Result<()> {
-        ensure!(self.scan_interval_seconds > 0, "scan_interval_seconds must be positive");
         ensure!(
             (2..=16).contains(&self.max_processes),
-            "max_processes must be 2..16, including one reserved validation slot"
+            "MAX_PROCESSES must be 2..16, including one reserved validation slot"
         );
-        ensure!(
-            (1..=32).contains(&self.ffmpeg_threads),
-            "ffmpeg_threads must be 1..32"
-        );
+        ensure!((1..=32).contains(&self.ffmpeg_threads), "FFMPEG_THREADS must be 1..32");
         ensure!(
             (self.ffmpeg_threads..=256).contains(&self.max_total_ffmpeg_threads),
-            "max_total_ffmpeg_threads must be between ffmpeg_threads and 256"
+            "MAX_TOTAL_FFMPEG_THREADS must be between FFMPEG_THREADS and 256"
         );
         ensure!(
             (10..=600).contains(&self.startup_timeout_seconds),
-            "startup_timeout_seconds must be 10..600"
+            "STARTUP_TIMEOUT_SECONDS must be 10..600"
         );
-        self.danmaku.validate()?;
-        if let Some(config) = &self.dandanplay {
-            ensure!(!config.app_id.trim().is_empty()
-                && reqwest::header::HeaderValue::from_str(&config.app_id).is_ok(),
-                "DANDAN_APP_ID must be a non-empty HTTP header value");
-            ensure!(!config.app_secret.trim().is_empty(), "DANDAN_APP_SECRET must not be blank");
-        }
-        Ok(())
-    }
-
-}
-
-impl Default for AppConfigManager {
-    /// 返回可直接启动服务的默认配置.
-    fn default() -> Self {
-        Self {
-            default_dark_mode: true,
-            scan_interval_seconds: 300,
-            max_processes: 2,
-            ffmpeg_threads: 2,
-            max_total_ffmpeg_threads: 16,
-            startup_timeout_seconds: 90,
-            danmaku: DanmakuSettings::default(),
-            dandanplay: None,
-        }
+        self.danmaku.validate()
     }
 }
 
 impl DanmakuSettings {
-    /// 拒绝非有限数字和超出画面布局支持范围的设置.
+    /// 拒绝非有限数字和超出画面布局支持范围的默认设置.
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, value, minimum, maximum) in [
-            ("font_size", self.font_size, 12.0, 72.0),
-            ("outline_width", self.outline_width, 0.0, 6.0),
-            ("opacity", self.opacity, 0.1, 1.0),
-            ("display_area_percent", self.display_area_percent, 10.0, 100.0),
-            ("time_offset_seconds", self.time_offset_seconds, -120.0, 120.0),
+            ("DANMAKU_FONT_SIZE", self.font_size, 12.0, 72.0),
+            ("DANMAKU_OUTLINE_WIDTH", self.outline_width, 0.0, 6.0),
+            ("DANMAKU_OPACITY", self.opacity, 0.1, 1.0),
+            ("DANMAKU_DISPLAY_AREA_PERCENT", self.display_area_percent, 10.0, 100.0),
+            ("DANMAKU_TIME_OFFSET_SECONDS", self.time_offset_seconds, -120.0, 120.0),
         ] {
-            ensure!(value.is_finite() && (minimum..=maximum).contains(&value),
-                "{name} must be a finite number between {minimum} and {maximum}");
+            ensure!(
+                value.is_finite() && (minimum..=maximum).contains(&value),
+                "{name} must be a finite number between {minimum} and {maximum}"
+            );
         }
         Ok(())
     }
 }
 
-impl Default for DanmakuSettings {
-    /// 返回适合普通视频画面的弹幕默认样式.
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            font_size: 28.0,
-            outline_width: 1.5,
-            opacity: 0.9,
-            display_area_percent: 75.0,
-            time_offset_seconds: 0.0,
-        }
-    }
-}
-
-impl WebConfigManager {
-    /// 从已校验的启动配置建立独立的运行时弹幕快照.
-    pub(crate) fn new(path: &Path, config: &AppConfigManager) -> Result<Self> {
-        Ok(Self {
-            path: fs::canonicalize(path)?,
-            danmaku: RwLock::new(config.danmaku.clone()),
-        })
-    }
-
-    /// 读取最近一次成功保存的弹幕设置, 不公开其他配置.
-    pub(crate) async fn danmaku(&self) -> DanmakuSettings {
-        self.danmaku.read().await.clone()
-    }
-
-    /// 先原子保存完整配置再发布运行时值, 失败时保持旧快照.
-    pub(crate) async fn save_danmaku(
-        &self, settings: DanmakuSettings, startup: &AppConfigManager,
-    ) -> Result<DanmakuSettings> {
-        settings.validate()?;
-        let mut current = self.danmaku.write().await;
-        let mut config = startup.clone();
-        config.danmaku = settings;
-        let mut content = serde_json::to_vec_pretty(&config)?;
-        content.push(b'\n');
-        let directory = self.path.parent().context("config directory is missing")?;
-        let name = self.path.file_name().and_then(|name| name.to_str())
-            .context("config filename must be valid UTF-8")?;
-        // 原子替换只要求目录可写, 这里另外尊重现有文件的写权限.
-        drop(tokio::fs::OpenOptions::new().write(true).open(&self.path).await?);
-        crate::utils::atomic_file(directory, name, &content).await
-            .context("cannot save danmaku settings")?;
-        *current = config.danmaku;
-        Ok(current.clone())
-    }
-}
-
-impl std::fmt::Debug for DandanplayConfig {
-    /// 调试输出隐藏认证信息, 避免日志意外泄露密钥.
+impl std::fmt::Debug for PostgresConfig {
+    /// 显示非敏感连接选项并隐藏 PostgreSQL 密码.
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("DandanplayConfig").finish_non_exhaustive()
+        formatter.debug_struct("PostgresConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("database", &self.database)
+            .finish()
     }
 }
 
-/// 仅在配置文件读取时补齐缺省字段, HTTP 请求仍使用严格的完整结构.
-fn deserialize_danmaku_defaults<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<DanmakuSettings, D::Error> {
-    let overrides = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
-    let serde_json::Value::Object(mut fields) = serde_json::to_value(DanmakuSettings::default())
-        .map_err(serde::de::Error::custom)? else {
-            return Err(serde::de::Error::custom("danmaku defaults must be an object"));
-        };
-    fields.extend(overrides);
-    serde_json::from_value(serde_json::Value::Object(fields)).map_err(serde::de::Error::custom)
+/// 读取必需的 UTF-8 环境变量, 错误中只包含变量名.
+fn required_environment(name: &str) -> Result<String> {
+    let value = env::var(name).with_context(|| format!("{name} must be set"))?;
+    ensure!(!value.trim().is_empty(), "{name} must not be blank");
+    Ok(value)
 }
 
-/// 将未设置或空字符串视为未配置, 编码错误只报告变量名而不回显凭据.
-fn optional_environment(name: &str) -> Result<Option<String>> {
+/// 读取可选环境变量, 未设置时使用代码内默认值.
+fn environment_or(name: &str, default: &str) -> Result<String> {
     match env::var(name) {
-        Ok(value) if value.is_empty() => Ok(None),
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
+        Ok(value) => Ok(value),
+        Err(env::VarError::NotPresent) => Ok(default.to_owned()),
         Err(env::VarError::NotUnicode(_)) => bail!("{name} must contain valid UTF-8"),
     }
 }

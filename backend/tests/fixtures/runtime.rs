@@ -1,6 +1,6 @@
 
 // backend/tests/fixtures/runtime.rs
-//! 为独立管理器测试提供隔离目录和合成媒体夹具.
+// 为独立管理器测试提供隔离目录和合成媒体夹具.
 
 use std::path::{Path, PathBuf};
 
@@ -46,7 +46,7 @@ pub(crate) fn metadata() -> MediaMetadata {
 
 /// 构造测试用稳定身份, 不包含任何路径或等待位置.
 pub(crate) fn spec() -> CacheSpec {
-    CacheSpec::new("a".repeat(32), 0, Some(1), None, CACHE_VERSION.to_string())
+    CacheSpec::new("a".repeat(64), 0, Some(1), None, CACHE_VERSION.to_string())
 }
 
 /// 使用 FFmpeg 生成短小的真实音视频, 不依赖用户媒体文件.

@@ -252,6 +252,9 @@ main {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
+.file-row.selected {
+  box-shadow: inset 3px 0 var(--accent);
+}
 .file-row > summary strong,
 .cache-row > summary strong {
   grid-column: 2;
@@ -339,41 +342,6 @@ main {
   overflow-wrap: anywhere;
 }
 /* 剧集编辑不依赖 metadata, 窄列下输入和按钮自然换行. */
-.episode-editor {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-}
-.episode-fields {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
-}
-.episode-field {
-  display: grid;
-  flex: 1 1 150px;
-  min-width: 0;
-  gap: 5px;
-}
-.episode-field > span {
-  color: var(--muted);
-  font-size: 11px;
-}
-.episode-field input {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 8px;
-  color: var(--foreground);
-  background: var(--button);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-}
 .actions {
   flex: 0 0 auto;
   display: flex;
@@ -417,6 +385,30 @@ main {
 }
 .danmaku-heading > div {
   min-width: 0;
+}
+.danmaku-episode-input {
+  display: grid;
+  flex: 1 1 180px;
+  min-width: 120px;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.danmaku-episode-input input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  color: var(--foreground);
+  background: var(--button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+}
+.files-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
 }
 .danmaku-heading h2 {
   margin-bottom: 3px;
@@ -924,6 +916,10 @@ summary:focus-visible {
 }
 .cache-hint {
   padding-block: 4px 8px;
+}
+.cache-add-button {
+  align-self: flex-start;
+  margin: 0 14px 8px;
 }
 .cache-list {
   min-height: 0;

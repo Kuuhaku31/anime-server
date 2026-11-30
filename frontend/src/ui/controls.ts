@@ -36,7 +36,6 @@ export function attachControls(controller: PlaybackController, video: HTMLVideoE
   element<HTMLButtonElement>("#stop").onclick = () => controller.stop();
   element<HTMLButtonElement>("#restart").onclick = () => controller.seek(0);
   element<HTMLButtonElement>("#retry").onclick = () => controller.retry();
-  element<HTMLButtonElement>("#retry-probe").onclick = () => controller.retry(true);
   video.addEventListener("click", (event) => {
     cancelClick();
     panel.focus({ preventScroll: true });

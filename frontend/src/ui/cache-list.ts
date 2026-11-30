@@ -14,9 +14,9 @@ export function cacheActions(entry: CacheEntry): CacheActions {
   return {
     play: entry.source_path !== null && entry.buffered_until > 0
       && !["loading", "stopping"].includes(phase),
-    encoding: phase === "running" ? "stop"
-      : entry.source_path !== null && ["ready", "failed"].includes(phase) ? "retry" : null,
-    encodingLabel: ["running", "stopping"].includes(phase) ? "Pause encoding"
+    encoding: entry.source_path !== null && ["ready", "failed"].includes(phase) ? "retry" : null,
+    encodingLabel: phase === "running" ? "Generating"
+      : phase === "stopping" ? "Deleting"
       : phase === "loading" ? "Preparing..." : phase === "completed" ? "Completed" : "Retry / resume",
     delete: true,
   };
@@ -233,7 +233,7 @@ interface CacheActions {
   /** 已发布内容是否允许播放. */
   play: boolean;
   /** 当前可执行的编码操作, null 表示不可切换. */
-  encoding: "retry" | "stop" | null;
+  encoding: "retry" | null;
   /** 编码切换按钮对应当前阶段的文案. */
   encodingLabel: string;
   /** 是否允许用户显式删除缓存. */
