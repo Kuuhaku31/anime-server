@@ -1,12 +1,13 @@
 
-//! src/kg/utils.rs
-//! 为同步命令提供共享的配置, 数据库连接, 文件哈希和进度条工具.
+
+// src/kg/utils.rs
+// 为同步命令提供共享配置, 数据库连接, 文件哈希和进度条工具.
 
 // 各二进制通过路径引入此模块, 只使用其中需要的工具.
 #![allow(dead_code)]
 
 use std::{collections::HashMap, env, ffi::{OsStr, OsString}, fs::File, io::Read,
-    path::{Path, PathBuf}, time::{Duration, SystemTime, UNIX_EPOCH}};
+    path::Path, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -177,10 +178,9 @@ impl EnvConfig {
         Ok(MikanConfig { rss_base, timeout, delay })
     }
 
-    /// 从 JSON 数组读取媒体根目录.
-    pub(super) fn media_dirs(&self) -> Result<Vec<PathBuf>> {
-        serde_json::from_str(&self.required_env("MEDIA_DIRS")?)
-            .context("MEDIA_DIRS 必须是 JSON 路径字符串数组")
+    /// 读取 MEDIA_FOLDERS JSON 对象, 由逻辑路径模块进一步校验.
+    pub(super) fn media_folders_json(&self) -> Result<String> {
+        self.required_env("MEDIA_FOLDERS")
     }
 
     /// 使用 PG_DB 及其他 PG_* 环境变量连接数据库.
@@ -577,4 +577,68 @@ pub(super) fn hash_file(path: &Path, buffer: &mut [u8], progress: &ProgressBar)
         bail!("文件在计算哈希期间发生变化");
     }
     Ok((sha256.finalize().into(), md5.finalize().into(), size, created_at))
+}
+
+/// 只计算文件前 16 MiB 的 MD5, 并确认读取期间文件大小未变化.
+pub(super) fn hash_file_prefix_md5(path: &Path, buffer: &mut [u8]) -> Result<([u8; 16], i64)> {
+    let mut file = File::open(path).with_context(|| format!("打开文件失败: {}", path.display()))?;
+    let before = file.metadata().context("读取文件元数据失败")?;
+    if !before.is_file() || before.len() == 0 {
+        bail!("路径不是非空普通文件: {}", path.display());
+    }
+    let size = i64::try_from(before.len()).context("文件大小超出数据库 bigint 范围")?;
+    let mut remaining = MD5_PREFIX_BYTES;
+    let mut digest = Md5::new();
+    while remaining > 0 {
+        let limit = buffer.len().min(remaining as usize);
+        let count = file.read(&mut buffer[..limit])
+            .with_context(|| format!("读取文件失败: {}", path.display()))?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+        remaining -= count as u64;
+    }
+    let after = file.metadata().context("再次读取文件元数据失败")?;
+    if after.len() != before.len() || before.modified()? != after.modified()? {
+        bail!("文件计算 MD5 期间发生变化: {}", path.display());
+    }
+    Ok((digest.finalize().into(), size))
+}
+
+/// 只计算文件 SHA-256, 并检查文件在读取期间是否变化.
+pub(super) fn hash_file_sha256(
+    path: &Path,
+    buffer: &mut [u8],
+    progress: &ProgressBar,
+) -> Result<([u8; 32], i64, Option<SystemTime>)> {
+    let mut file = File::open(path).with_context(|| format!("打开文件失败: {}", path.display()))?;
+    let before = file.metadata().context("读取文件元数据失败")?;
+    if !before.is_file() || before.len() == 0 {
+        bail!("路径不是非空普通文件: {}", path.display());
+    }
+    let size = i64::try_from(before.len()).context("文件大小超出数据库 bigint 范围")?;
+    let created_time = before.created().ok();
+    progress.reset();
+    progress.set_length(before.len());
+    progress.set_message(format!("计算文件 SHA-256 {}", path.display()));
+    let mut digest = Sha256::new();
+    let mut total = 0u64;
+    loop {
+        let count = file.read(buffer).with_context(|| format!("读取文件失败: {}", path.display()))?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+        total += count as u64;
+        progress.inc(count as u64);
+    }
+    let after = file.metadata().context("再次读取文件元数据失败")?;
+    if total != before.len()
+        || after.len() != before.len()
+        || before.modified()? != after.modified()?
+    {
+        bail!("文件计算 SHA-256 期间发生变化: {}", path.display());
+    }
+    Ok((digest.finalize().into(), size, created_time))
 }

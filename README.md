@@ -11,6 +11,8 @@
   `public.bangumi_episode` 的字段, 约束, 级联关系, 索引和建表 SQL.
 - [Dandanplay 表结构](docs/dandanplay-schema.md): 动画, 剧集和弹幕表的字段,
   约束, 外键和同步行为.
+- [逻辑路径数据库架构](docs/database-path-migration.md): Path, Media File 和 Torrent
+  结构, `path`, `media`, `qb` 命令职责及迁移和回滚要求.
 - [ODS 到 PostgreSQL 导入](docs/ods2pg.md): ODS 工作表按列映射并事务化 upsert.
 
 ## 功能

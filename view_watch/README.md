@@ -54,7 +54,7 @@ psql -v ON_ERROR_STOP=1 -d main -f database/grants.sql
 将后者授予前者. 登录角色的密码应由管理员使用 `psql` 的 `\password`
 交互设置, 再写入部署环境. 用户必须具备数据库 CONNECT 权限.
 
-脚本授予两个视图查询, `media_file.sha256/ddp_epi_id` 查询及
+脚本授予两个视图查询, `media_file.file_sha256/ddp_epi_id` 查询及
 `ddp_epi_id` 单列更新, 以及 `watch_episode` 三个字段的查询, 插入,
 更新和记录删除权限, 不创建 schema, 表或视图.
 PostgREST upsert 的冲突更新需要主键列的 UPDATE 权限; Nginx 对
@@ -150,7 +150,7 @@ Compose 默认不暴露 PostgREST, 因此独立开发时需另行启动本机实
 
 - 页面显示连接错误: 检查 PostgREST 容器日志, 数据库地址和角色权限.
 - 视图查询被拒绝: 检查 `public.view_watch` SELECT 和 schema USAGE.
-- 保存返回权限错误: 检查 `media_file.sha256` SELECT 及 `ddp_epi_id` UPDATE.
+- 保存返回权限错误: 检查 `media_file.file_sha256` SELECT 及 `ddp_epi_id` UPDATE.
 - 保存显示文件不存在: 检查视图 SHA-256 是否对应 `media_file` 和 bytea 筛选.
 - 剧集页面查询或保存失败: 检查 `rating` 迁移, 角色授权及 PostgREST schema 缓存.
 - ID 已保存但无番剧信息: 当前 ID 不在关联的剧集数据中, 不表示保存失败.

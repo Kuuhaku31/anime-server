@@ -1,6 +1,8 @@
 
+
 -- src/kg/sql/ddp/migrate_schema.sql
--- 创建 Dandanplay 表并扩大 ID 类型, 事务失败时整体回滚.
+-- 历史 Dandanplay 迁移脚本, 不适用于当前逻辑路径数据库结构.
+-- 创建旧版 Dandanplay 表并扩大 ID 类型, 事务失败时整体回滚.
 BEGIN;
 LOCK TABLE public.media_file IN ACCESS EXCLUSIVE MODE;
 

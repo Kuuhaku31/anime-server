@@ -12,7 +12,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 使用 Clap 的程序支持 `-h` / `--help`; 配置了版本信息的程序还支持
 `-V` / `--version`.
-`clean-path`, `media` 和 `qb` 不解析命令行参数, 不应将 `--help` 当作
+`path`, `media` 和 `qb` 不提供 `--help`, 不应将该参数当作
 安全的只读操作. `json_get` 则会将第一个参数当作查询表达式.
 
 ## 共用配置
@@ -31,7 +31,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 `set-ids`, `bgm`, `mikan`, `ddp`, `ddp-pkg`, `ddp-danmaku-db`
 和 `kg-play` 固定连接 `main` 数据库, 不使用 `PG_DB` 选择数据库.
-`qb`, `media`, `media-identify` 和 `clean-path` 使用 `PG_DB`.
+`qb`, `path`, `media` 和 `media-identify` 使用 `PG_DB`.
 `ods2pg` 使用 `PG_DB`, 也可通过命令行指定数据库连接.
 这些连接使用 PostgreSQL 驱动的 `NoTls`.
 
@@ -145,7 +145,7 @@ cargo run --bin <程序名> -- <程序参数>
   大小和前 16 MiB MD5 调用 `hashOnly` 匹配. 精确匹配写入剧集 ID,
   未精确匹配写入 `-1`, 请求失败的记录保留未识别状态.
 - 输入参数: 无位置参数; 接受 Dandanplay 通用选项, 以及共享 API 环境配置.
-- 外部组件: `PG_DB` 指定的 PostgreSQL, 包括 `media_file`, `file`,
+- 外部组件: `PG_DB` 指定的 PostgreSQL, 包括 `media_file`, `path`,
   `path_file`; Dandanplay 匹配 API; `.env` 和可选 JSON 配置文件.
   匹配时使用数据库记录, 不重新读取视频内容.
 
@@ -161,31 +161,31 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [qb](../src/bin/qb.rs)
 
-- 功能: 登录 qBittorrent, 获取种子列表, 文件列表和原始 torrent,
-  更新种子和文件索引, 计算新增文件的 SHA-256 和前 16 MiB MD5.
-  第一阶段会替换 `in_qb` 中的现有种子列表.
-- 输入参数: 不解析命令行参数. 环境变量 `QB_URL`, `QB_USERNAME`,
-  `QB_PASSWORD` 必填, `QB_PORT` 可选; 另需 PostgreSQL `PG_*` 和 `PG_DB`.
-- 外部组件: qBittorrent Web API 的登录, `torrents/info`, `torrents/files`,
-  `torrents/export`; `PG_DB` 指定的 PostgreSQL 的 `in_qb`, `torrent`,
-  `torrent_file`, `file`, `path_file`; 本机可访问的下载文件和 `.env`.
+- 功能: 登录 qBittorrent, 获取种子和文件完整快照, 更新 `in_qb`, `torrent`
+  和 `torrent_file`. 复用 Path File 哈希, 冲突时以 Path File 为准,
+  两侧均缺失时只计算 SHA-256. 不写入 Media File, 不计算 MD5.
+- 输入参数: 不提供 `--help`. 环境变量 `QB_URL`, `QB_USERNAME`,
+  `QB_PASSWORD`, `MEDIA_FOLDERS` 必填, `QB_PORT` 可选; 另需 PostgreSQL `PG_*` 和 `PG_DB`.
+- 外部组件: qBittorrent Web API; `PG_DB` 指定的 PostgreSQL `in_qb`,
+  `torrent`, `torrent_file`, `path`, `path_file`; 配置根目录中的文件和 `.env`.
+
+### [path](../src/bin/path.rs)
+
+- 功能: 全量递归扫描指定 folder ID 的普通文件, 不筛后缀和计算哈希.
+  完整扫描成功后 upsert 全部 Path 行并删除该文件夹中已消失的路径.
+- 输入参数: 一个或多个 `<folder_id>`. `MEDIA_FOLDERS` 必须是 folder ID 到绝对根目录的 JSON 对象.
+  不提供 `--help`; 无参数时不进行数据库操作.
+- 外部组件: 指定的本机文件夹; `PG_DB` 指定的 PostgreSQL `path` 表; `.env`.
 
 ### [media](../src/bin/media.rs)
 
-- 功能: 递归扫描指定目录中的常见视频文件, 为新文件计算 SHA-256 和
-  前 16 MiB MD5, 同步文件和路径并登记到 `media_file`; 不清理已失效路径.
-- 输入参数: 不解析命令行参数. `MEDIA_DIRS` 是必填的 JSON 路径字符串数组,
-  路径必须为本机可访问的绝对目录; 另需 `PG_*` 和 `PG_DB`.
-- 外部组件: 本地或已挂载目录中的视频文件; `PG_DB` 指定的 PostgreSQL 的
-  `file`, `path_file`, `media_file`; 当前目录 `.env`.
-
-### [clean-path](../src/bin/clean-path.rs)
-
-- 功能: 检查数据库中记录的绝对路径, 删除不存在或不是普通文件的
-  `path_file` 记录; 非本机绝对路径跳过, 其他文件系统检查错误会中止.
-- 输入参数: 不解析命令行参数; 通过 `PG_*` 和 `PG_DB` 配置数据库.
-- 外部组件: 本机文件系统和已挂载目录; `PG_DB` 指定的 PostgreSQL
-  `public.path_file`; 当前目录 `.env`.
+- 功能: 查询指定 folder ID 的 Path, Path File 和 Media File, 只处理常见媒体后缀.
+  缺失 SHA-256 时计算 SHA-256 和 MD5; 只缺 MD5 时仅计算 MD5.
+  成功行独立于失败文件提交, 命令最后报告失败并返回非零.
+- 输入参数: 一个或多个 `<folder_id>`. `MEDIA_FOLDERS` 必须是 folder ID 到绝对根目录的 JSON 对象.
+  不提供 `--help`; 无参数时不进行数据库操作.
+- 外部组件: 指定根目录中的媒体文件; `PG_DB` 指定的 PostgreSQL `path`,
+  `path_file`, `media_file`; `.env`.
 
 ### [scan-files](../src/bin/scan-files.rs)
 

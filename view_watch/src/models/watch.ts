@@ -1,4 +1,5 @@
 
+
 // view_watch/src/models/watch.ts
 // 描述数据库视图, 筛选条件和分页响应.
 
@@ -17,7 +18,8 @@ export interface WatchRow {
   /** 种子发布时间. */ mikan_torrent_pub_at: string | null;
   /** 种子更新时间. */ mikan_torrent_update_at: string | null;
   /** qBittorrent 存在状态. */ in_qb: number | null;
-  /** 文件绝对路径. */ file_absolute_path: string | null;
+  /** 逻辑文件夹标识. */ file_folder_id: string | null;
+  /** 正斜杠分隔的逻辑相对路径. */ file_related_path: string | null;
   /** 文件目录. */ file_directory: string | null;
   /** 文件名. */ file_filename: string | null;
   /** 文件扩展名. */ file_extension: string | null;

@@ -1,6 +1,8 @@
 
 -- src/kg/sql/qb/insert_torrent_files.sql
--- 批量登记一个种子中的相对路径.
-INSERT INTO public.torrent_file (torrent_hash_v1, relative_path)
-SELECT $1, relative_path FROM UNNEST($2::TEXT[]) AS input(relative_path)
-ON CONFLICT (torrent_hash_v1, relative_path) DO NOTHING
+-- 刷新种子文件大小并保留已有 SHA-256.
+INSERT INTO public.torrent_file (torrent_hash_v1, relative_path, file_size)
+SELECT $1, relative_path, file_size
+FROM UNNEST($2::TEXT[], $3::BIGINT[]) AS input(relative_path, file_size)
+ON CONFLICT (torrent_hash_v1, relative_path) DO UPDATE SET
+    file_size = EXCLUDED.file_size

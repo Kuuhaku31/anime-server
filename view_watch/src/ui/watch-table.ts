@@ -195,7 +195,10 @@ export function watchTable(store: WatchStore, controls: HTMLElement): HTMLElemen
     body.replaceChildren();
     const occurrences = new Map<string, number>();
     for (const row of store.page.items) {
-      const identity = JSON.stringify([row.file_sha256, row.file_absolute_path, row.mikan_torrent_hash_v1, row.mikan_rss_id]);
+      const identity = JSON.stringify([
+        row.file_sha256, row.file_folder_id, row.file_related_path,
+        row.mikan_torrent_hash_v1, row.mikan_rss_id,
+      ]);
       const occurrence = occurrences.get(identity) ?? 0;
       occurrences.set(identity, occurrence + 1);
       const key = JSON.stringify([identity, occurrence]);

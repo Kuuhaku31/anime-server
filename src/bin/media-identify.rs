@@ -1,6 +1,7 @@
 
-//! src/bin/media-identify.rs
-//! 使用 Dandanplay 哈希匹配识别媒体文件并同步剧集 ID.
+
+// src/bin/media-identify.rs
+// 使用 Dandanplay 哈希匹配识别媒体文件并同步剧集 ID.
 
 use std::{path::Path, thread};
 
@@ -77,23 +78,21 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// 从路径提取无扩展名的文件名, 匹配后仅更新仍为 NULL 的记录.
+/// 从逻辑路径提取无扩展名的文件名, 匹配后仅更新仍为 NULL 的记录.
 fn identify(
     client: &utils::DdpApiClient, db: &mut Client, update: &Statement, row: &Row,
 ) -> Result<Option<i64>> {
-    let path: &str = row.try_get("absolute_path").context("读取媒体路径失败")?;
+    let path: &str = row.try_get("related_path").context("读取媒体相对路径失败")?;
     let result = (|| {
-        let sha256: &[u8] = row.try_get("sha256").context("读取 SHA-256 失败")?;
-        let md5: Option<&[u8]> = row.try_get("pre16mib_md5")
+        let sha256: &[u8] = row.try_get("file_sha256").context("读取 SHA-256 失败")?;
+        let md5: &[u8] = row.try_get("pre16mib_md5")
             .context("读取前 16 MiB MD5 失败")?;
-        let md5 = md5.context("文件缺少前 16 MiB MD5, 无法进行哈希匹配")?;
-        let size: i64 = row.try_get("byte_count").context("读取文件大小失败")?;
+        let size: i64 = row.try_get("file_size").context("读取文件大小失败")?;
         if sha256.len() != 32 || md5.len() != 16 || size <= 0 {
             bail!("媒体记录的哈希长度或文件大小无效");
         }
 
-        // 数据库路径可能来自另一个操作系统, 同时识别两种分隔符.
-        let basename = path.rsplit(['/', '\\']).next().context("媒体路径为空")?;
+        let basename = path.rsplit('/').next().context("媒体相对路径为空")?;
         let name = Path::new(basename).file_stem().and_then(|stem| stem.to_str())
             .context("媒体路径缺少文件名")?;
         let body = client.match_hash_only(name, md5, size)?;
