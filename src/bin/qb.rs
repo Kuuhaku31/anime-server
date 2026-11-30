@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
@@ -76,49 +76,87 @@ struct FileRecord {
     created_time: Option<SystemTime>,
 }
 
+/// 汇总本机文件检查和哈希处理的结果.
+struct ProcessedFiles {
+    /// 可写入路径表的文件记录.
+    paths: Vec<FileRecord>,
+    /// 可写入种子文件哈希的记录.
+    hashes: Vec<FileRecord>,
+    /// 本机文件检查或哈希计算失败的数量.
+    failures: usize,
+    /// 成功访问并复用已有哈希的文件数量.
+    reused: usize,
+    /// 成功访问并新计算哈希的文件数量.
+    calculated: usize,
+}
+
 /// 同步失败时输出错误链并返回非零退出码.
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("qBittorrent 同步失败: {error:#}");
-        std::process::exit(1);
+    let started = Instant::now();
+    println!("========== qBittorrent 同步 ==========");
+    let result = run();
+    println!("总耗时: {:.3} 秒", started.elapsed().as_secs_f64());
+    match result {
+        Ok(()) => println!("结果: 同步成功"),
+        Err(error) => {
+            eprintln!("结果: 同步失败 - {error:#}");
+            std::process::exit(1);
+        }
     }
 }
 
 /// 按 API 快照, 哈希复用, 本机路径更新和种子哈希更新执行同步.
 fn run() -> Result<()> {
-    let env = utils::EnvConfig::load(true)?;
-    let config = env.qb()?;
-    let folders = MediaFolders::parse(&env.media_folders_json()?)?;
-    println!("QB_URL: {}", config.qb_url);
-    println!("QB_USERNAME: {}", config.qb_username);
-    println!("QB_PASSWORD: ******");
-    println!("PG_HOST: {}", config.pg_host);
-    println!("PG_PORT: {}", config.pg_port.map_or_else(|| "默认".into(), |port| port.to_string()));
-    println!("PG_USER: {}", config.pg_user);
-    println!("PG_PASSWORD: ******");
-    println!("PG_DB: {}", config.pg_db);
+    let (config, folders, http) = timed_stage(1, "读取配置并登录", || {
+        let env = utils::EnvConfig::load(false)?;
+        let config = env.qb()?;
+        let folders = MediaFolders::parse(&env.media_folders_json()?)?;
+        let http = login(&config.qb_url, &config.qb_username, &config.qb_password)?;
+        Ok((config, folders, http))
+    })?;
+    let (torrents, mut failed) = timed_stage(2, "获取种子快照", || {
+        fetch_torrents(&http, &config.qb_url, &folders)
+    })?;
+    let file_count = torrents.iter().map(|torrent| torrent.files.len()).sum::<usize>();
+    println!("  种子: {} | 文件: {} | 获取失败: {}", torrents.len(), file_count, failed);
 
-    let http = login(&config.qb_url, &config.qb_username, &config.qb_password)?;
-    let (torrents, mut failed) = fetch_torrents(&http, &config.qb_url, &folders)?;
-    println!("获取种子数量: {}", torrents.len());
-
-    let mut db = utils::connect_postgres(
-        &config.pg_host, config.pg_port, &config.pg_user,
-        &config.pg_password, &config.pg_db,
-    ).context("连接 PostgreSQL 失败")?;
-    let records = transaction_1(&mut db, &torrents)?;
-    let (path_records, torrent_hash_records, hash_failures) = process_files(records)?;
-    failed += hash_failures;
-    transaction_2(&mut db, &path_records, &torrent_hash_records)?;
-
+    let (mut db, records) = timed_stage(3, "同步种子并查询已有哈希", || {
+        let mut db = utils::connect_postgres(
+            &config.pg_host, config.pg_port, &config.pg_user,
+            &config.pg_password, &config.pg_db,
+        ).context("连接 PostgreSQL 失败")?;
+        let records = transaction_1(&mut db, &torrents)?;
+        Ok((db, records))
+    })?;
+    let processed = timed_stage(4, "检查文件并处理哈希", || process_files(records))?;
+    failed += processed.failures;
     println!(
-        "qBittorrent 同步完成: 种子 {}, 文件哈希更新 {}, 路径更新 {}, 失败 {}",
-        torrents.len(), torrent_hash_records.len(), path_records.len(), failed
+        "  已有哈希: {} | 新计算哈希: {} | 文件失败: {}",
+        processed.reused, processed.calculated, processed.failures
+    );
+    timed_stage(5, "写入路径和种子文件哈希", || {
+        transaction_2(&mut db, &processed.paths, &processed.hashes)
+    })?;
+
+    println!("---------- 同步汇总 ----------");
+    println!(
+        "种子: {} | 文件哈希记录: {} | 路径记录: {} | 失败: {}",
+        torrents.len(), processed.hashes.len(), processed.paths.len(), failed
     );
     if failed > 0 {
         bail!("{failed} 个种子文件无法映射或读取, 其他成功记录已提交");
     }
     Ok(())
+}
+
+/// 执行一个同步阶段, 输出开始状态和成功或失败时的耗时.
+fn timed_stage<T>(number: u8, name: &str, action: impl FnOnce() -> Result<T>) -> Result<T> {
+    println!("[{number}/5] {name} ...");
+    let started = Instant::now();
+    let result = action();
+    let status = if result.is_ok() { "完成" } else { "失败" };
+    println!("[{number}/5] {name}: {status}, {:.3} 秒", started.elapsed().as_secs_f64());
+    result
 }
 
 /// 登录 qBittorrent Web API 并验证登录响应.
@@ -334,7 +372,7 @@ fn read_file_record(torrent: &QbTorrent, file: &QbFile, row: &Row) -> Result<Fil
 }
 
 /// 复用已有哈希或只计算缺失的 SHA-256, 并收集成功可写入的路径.
-fn process_files(records: Vec<FileRecord>) -> Result<(Vec<FileRecord>, Vec<FileRecord>, usize)> {
+fn process_files(records: Vec<FileRecord>) -> Result<ProcessedFiles> {
     let display = MultiProgress::new();
     let progress = display.add(progress_bar(records.len(), "处理种子文件哈希")?);
     let bytes = display.add(progress_bar(0, "计算文件 SHA-256")?);
@@ -345,6 +383,8 @@ fn process_files(records: Vec<FileRecord>) -> Result<(Vec<FileRecord>, Vec<FileR
     let mut paths = Vec::new();
     let mut hashes = Vec::new();
     let mut failures = 0usize;
+    let mut reused = 0usize;
+    let mut calculated = 0usize;
 
     for mut record in records {
         if record.logical.is_none() {
@@ -397,6 +437,7 @@ fn process_files(records: Vec<FileRecord>) -> Result<(Vec<FileRecord>, Vec<FileR
                     }
                     record.file_sha256 = Some(hash);
                     record.created_time = created_time.or_else(|| metadata.created().ok());
+                    calculated += 1;
                 }
                 Err(error) => {
                     eprintln!("计算 SHA-256 失败 {}: {error:#}", path.display());
@@ -407,6 +448,7 @@ fn process_files(records: Vec<FileRecord>) -> Result<(Vec<FileRecord>, Vec<FileR
             }
         } else {
             record.created_time = metadata.created().ok();
+            reused += 1;
         }
         record.edited_time = metadata.modified().ok();
         paths.push(record.clone());
@@ -415,7 +457,7 @@ fn process_files(records: Vec<FileRecord>) -> Result<(Vec<FileRecord>, Vec<FileR
     }
     bytes.finish_and_clear();
     progress.finish_with_message("种子文件哈希处理完成");
-    Ok((paths, hashes, failures))
+    Ok(ProcessedFiles { paths, hashes, failures, reused, calculated })
 }
 
 /// 在第二阶段事务中写入逻辑路径, 路径哈希和 Torrent File 哈希.
