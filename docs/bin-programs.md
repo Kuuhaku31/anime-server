@@ -75,6 +75,8 @@ cargo run --bin <程序名> -- <程序参数>
   `REQUEST_TIMEOUT` 和 `REQUEST_DELAY` 控制请求.
 - 外部组件: PostgreSQL `main`; Bangumi HTTP API 的 `/v0/subjects/{id}`
   和 `/v0/episodes`; 当前目录 `.env`.
+- 字段映射: `bangumi_episode.ep` 使用 API 的 `episode.sort`;
+  `bangumi_episode.sort` 使用 API 的 `episode.ep`.
 
 ### [bgm-pkg](../src/bin/bgm-pkg.rs)
 
@@ -158,34 +160,20 @@ cargo run --bin <程序名> -- <程序参数>
 - 输入参数: 无位置参数. `MIKAN_RSS_BASE` 可覆盖 RSS 地址,
   `REQUEST_TIMEOUT` 和 `REQUEST_DELAY` 控制请求.
 - 外部组件: PostgreSQL `main`; 蜜柑 HTTP RSS 接口; 当前目录 `.env`.
+- 无时区的发布时间按 UTC+8 解释. 单个订阅失败不会阻止其他订阅提交,
+  最终存在失败时返回非零状态.
 
-### [qb](../src/bin/qb.rs)
+### [qb](bin/qb.md)
 
-- 功能: 登录 qBittorrent, 获取种子和文件完整快照, 更新 `in_qb`, `torrent`
-  和 `torrent_file`. 复用 Path File 哈希, 冲突时以 Path File 为准,
-  两侧均缺失时只计算 SHA-256. 不写入 Media File, 不计算 MD5.
-- 输入参数: 不提供 `--help`. 环境变量 `QB_URL`, `QB_USERNAME`,
-  `QB_PASSWORD`, `MEDIA_FOLDERS` 必填, `QB_PORT` 可选; 另需 PostgreSQL `PG_*` 和 `PG_DB`.
-- 外部组件: qBittorrent Web API; `PG_DB` 指定的 PostgreSQL `in_qb`,
-  `torrent`, `torrent_file`, `path`, `path_file`; 配置根目录中的文件和 `.env`.
+从 qBittorrent 同步种子, 文件和下载器快照.
 
-### [path](../src/bin/path.rs)
+### [path](bin/path.md)
 
-- 功能: 全量递归扫描指定 folder ID 的普通文件, 不筛后缀和计算哈希.
-  完整扫描成功后 upsert 全部 Path 行并删除该文件夹中已消失的路径.
-- 输入参数: 一个或多个 `<folder_id>`. `MEDIA_FOLDERS` 必须是 folder ID 到绝对根目录的 JSON 对象.
-  不提供 `--help`; 无参数时不进行数据库操作.
-- 外部组件: 指定的本机文件夹; `PG_DB` 指定的 PostgreSQL `path` 表; `.env`.
+全量扫描指定文件夹并同步逻辑路径.
 
-### [media](../src/bin/media.rs)
+### [media](bin/media.md)
 
-- 功能: 查询指定 folder ID 的 Path, Path File 和 Media File, 只处理常见媒体后缀.
-  缺失 SHA-256 时计算 SHA-256 和 MD5; 只缺 MD5 时仅计算 MD5.
-  成功行独立于失败文件提交, 命令最后报告失败并返回非零.
-- 输入参数: 一个或多个 `<folder_id>`. `MEDIA_FOLDERS` 必须是 folder ID 到绝对根目录的 JSON 对象.
-  不提供 `--help`; 无参数时不进行数据库操作.
-- 外部组件: 指定根目录中的媒体文件; `PG_DB` 指定的 PostgreSQL `path`,
-  `path_file`, `media_file`; `.env`.
+为指定文件夹的媒体文件补充哈希和媒体元数据.
 
 ### [scan-files](../src/bin/scan-files.rs)
 
@@ -204,6 +192,7 @@ cargo run --bin <程序名> -- <程序参数>
 - 输入参数: `<input>`; 每行仅包含一个正的 32 位整数 `bgm_ani_id`,
   空行和 `#` 开头的行跳过, 旧多列格式会报错.
 - 外部组件: 本地文本文件; PostgreSQL `main` 的 `public.ids`; 当前目录 `.env`.
+- 输入全部校验通过后才替换数据. 空文件或仅含空行及注释的文件会清空表.
 
 ### [set-db-ids](../src/bin/set-db-ids.rs)
 
@@ -217,6 +206,8 @@ cargo run --bin <程序名> -- <程序参数>
 
 - 功能: 按列映射读取 ODS 工作表实际使用范围, 逐行独立事务 upsert 到
   PostgreSQL 现有表. 单行解析或写入失败不阻止其他行, 最终报告失败并返回非零.
+- 支持显式列映射或从 ODS 工作表读取配置块. 下方为显式映射模式,
+  配置块模式见详细文档.
 - 输入参数:
 
   ```text
@@ -263,9 +254,10 @@ cargo run --bin <程序名> -- <程序参数>
 ### [merge-ass](../src/bin/merge-ass.rs)
 
 - 功能: 合并已有字幕 ASS 和弹幕 ASS.
+- 画幅比例相同时等比合并; 比例不同时扩展字幕画幅并调整字体, 以适配弹幕画幅.
 - 输入参数: `<subtitle_ass> <danmaku_ass> [--output_path <FILE>]`.
   默认输出为当前目录下 `<字幕名> - <弹幕名>.ass`.
-- 外部组件: 本地 ASS 输入和输出文件; 不需要网络或数据库.
+- 外部组件: 本地 ASS 输入和输出文件; 不需要网络或数据库. 同名输出会被覆盖.
 
 ### [kg-play](../src/bin/kg-play.rs)
 
@@ -284,8 +276,7 @@ cargo run --bin <程序名> -- <程序参数>
   `KG_PLAY_SPEED`, `KG_PLAY_DENSITY`, `KG_PLAY_VISIBLE` 可设置默认样式.
 - 说明: 启动选项 `--alpha` 接受 `0.05..=1.0`, 当前代码默认 `0.7`;
   终端交互命令 `alpha` 当前只接受 `0.05..=0.7`.
-  详细参数和交互命令参见 [kg-play.md](kg-play.md), 其透明度默认值及范围
-  与当前源码存在差异, 应以源码为准.
+  详细参数和交互命令参见 [kg-play.md](kg-play.md).
 
 ## JSON 和 Markdown
 

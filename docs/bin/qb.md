@@ -1,4 +1,4 @@
-# src/bin/qb.rs
+# qb
 
 `qb` 从 qBittorrent 同步种子, 文件和下载器快照, 并以逻辑路径关联本机文件.
 
@@ -7,6 +7,16 @@
 必须配置 `QB_URL`, `QB_USERNAME`, `QB_PASSWORD`, `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和 `MEDIA_FOLDERS`. `QB_PORT` 与 `PG_PORT` 可省略.
 
 `MEDIA_FOLDERS` 为 folder ID 到本机根目录的 JSON 对象, 格式见 [media 命令](media.md). qBittorrent 返回的绝对地址必须能映射到其中一个根目录.
+
+当前目录的 `.env` 可提供配置, 进程环境变量优先. 文件必须能在运行命令的主机上访问.
+
+## 运行
+
+```bash
+cargo run --bin qb
+```
+
+`qb` 不提供 `--help`; 不要把该参数当作只读操作.
 
 ## 同步行为
 
@@ -18,3 +28,9 @@
 6. `qb` 不写 `media_file`, 不计算 MD5. 单文件映射或读取失败不会阻止其他文件提交, 命令最后返回非零状态.
 
 数据库使用 `torrent.torrent_hash_v1`, `torrent_file.torrent_hash_v1`, `torrent_file.relative_path`, `torrent_file.file_size`, `torrent_file.file_sha256` 和 `in_qb.torrent_hash_v1`. 不再使用绝对路径列或独立 `file` 表.
+
+## 输出和失败处理
+
+输出包含登录, 获取快照, 同步种子并查询哈希, 检查文件, 写入路径和哈希这五个阶段的耗时, 以及总耗时. 汇总包括种子数, 文件记录数, 哈希复用和新计算数, 路径记录数及失败数.
+
+单个文件错误会输出具体原因并继续处理. 若最终存在失败, 命令返回非零状态, 但成功记录已经提交. 文件不存在, 大小不匹配和需要计算哈希的空文件都会报告错误. 处理输出时不要把非零状态理解为所有写入均已回滚.

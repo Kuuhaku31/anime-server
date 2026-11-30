@@ -50,7 +50,7 @@ MPV 窗口处理暂停, 跳转, 音量和其他播放控制, 终端只控制弹�
 | --- | --- | --- |
 | `--font` | `sans-serif` | ASS 字体名称, 播放中不变 |
 | `--font-size` | `24` | `8..=60` |
-| `--alpha` | `1.0` | 不透明度, `0.05..=1.0` |
+| `--alpha` | `0.7` | 不透明度, `0.05..=1.0` |
 | `--bold` / `--no-bold` | `false` | 是否使用粗体, 两者互斥 |
 | `--border` | `1.0` | 描边宽度, `0..=8` |
 | `--offset` | `0.0` | 时间偏移秒数, `-600..=600` |
@@ -72,7 +72,7 @@ ASS 弹幕随 MPV 输出的视频帧更新. 有可用弹幕时, MPV 会重复低
 | `KG_PLAY_MPV` | `mpv` |
 | `KG_PLAY_FONT` | `sans-serif` |
 | `KG_PLAY_FONT_SIZE` | `24` |
-| `KG_PLAY_ALPHA` | `1.0` |
+| `KG_PLAY_ALPHA` | `0.7` |
 | `KG_PLAY_BOLD` | `false` |
 | `KG_PLAY_BORDER` | `1.0` |
 | `KG_PLAY_OFFSET` | `0.0` |
@@ -94,7 +94,7 @@ ASS 实际渲染条数, 次字幕轨和显示状态, 当前样式, 以及 MPV �
 ```text
 status
 size 28
-alpha 0.8
+alpha 0.6
 border 1.5
 offset -1.5
 speed 1.2
@@ -108,6 +108,8 @@ reset
 help
 quit
 ```
+
+终端交互命令 `alpha` 接受 `0.05..=0.7`; 启动选项和环境变量接受 `0.05..=1.0`.
 
 `reset` 恢复本次启动时的设置. 样式变化在执行命令后立即重新生成 ASS 并替换弹幕轨,
 保留播放位置和主字幕. `show`, `hide` 和 `toggle` 只切换可见性.

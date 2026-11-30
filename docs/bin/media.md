@@ -1,4 +1,4 @@
-# src/bin/media.rs
+# media
 
 媒体命令只处理数据库 Path 表中指定文件夹的媒体记录, 不扫描目录, 不插入或删除 Path 行.
 
@@ -12,7 +12,7 @@ MEDIA_FOLDERS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
 
 Windows 盘符路径在 Linux/WSL 下按 `/mnt/<drive>/...` 映射. 每个 ID 必须由 1 到 64 个 ASCII 字母, 数字, `_` 或 `-` 组成. 根目录必须为绝对路径.
 
-运行 `cargo run --bin media -- <folder_id...>`. 必须指定一个或多个已配置的 folder ID. 数据库连接使用 `PG_HOST`, 可选 `PG_PORT`, `PG_USER`, `PG_PASSWORD` 和 `PG_DB`.
+运行 `cargo run --bin media -- <folder_id> [folder_id ...]`. 必须指定一个或多个已配置的 folder ID. 数据库连接使用 `PG_HOST`, 可选 `PG_PORT`, `PG_USER`, `PG_PASSWORD` 和 `PG_DB`. 当前目录的 `.env` 可提供配置, 进程环境变量优先.
 
 ## 索引行为
 
@@ -23,7 +23,7 @@ Windows 盘符路径在 Linux/WSL 下按 `/mnt/<drive>/...` 映射. 每个 ID �
 - upsert `path_file` 和 `media_file`. 更新时保留 Dandanplay ID, `offset`, `watch_position` 和流索引.
 - 单个文件读取或校验失败时记录错误并继续处理其他文件. 成功项仍会提交, 最终有失败时命令返回非零状态.
 
-`path` 命令负责目录扫描和 Path 行生命周期. `media` 不会创建或删除 Path 记录.
+[`path`](path.md) 命令负责目录扫描和 Path 行生命周期. `media` 不会创建或删除 Path 记录.
 
 ## 媒体识别
 
