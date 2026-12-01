@@ -1,6 +1,6 @@
 # PostgreSQL database contract
 
-Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DB`. Every media query is constrained by `MEDIA_FOLDER_ID`. The service validates required tables and columns at startup with read-only `SELECT ... LIMIT 0` queries. It never creates or migrates schema.
+Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DB`. Every media query is constrained by the IDs in `FOLDER_IDS`. The service validates required tables and columns at startup with read-only `SELECT ... LIMIT 0` queries. It never creates or migrates schema.
 
 ## Tables used
 
@@ -13,7 +13,7 @@ Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_P
 
 `media_file.file_sha256` is a 32-byte SHA-256 value. The API represents it as 64 lowercase hexadecimal characters. `pre16mib_md5` and `offset` are not read or modified. `ddp_epi_id` is read-only; `NULL` and `-1` are returned as no episode association.
 
-Media paths are returned as `/media/<related_path>`. The repository rejects absolute paths, empty path components, `.` and `..`, backslashes, and NUL bytes. Before probing, playback, or retry, it canonicalizes the file, checks that the result remains below `/media`, and verifies that the file size matches both path and media index rows.
+Media paths are returned as `/media/<folder_id>/<related_path>`. The repository rejects unconfigured IDs, absolute paths, empty path components, `.` and `..`, backslashes, and NUL bytes. Before probing, playback, or retry, it canonicalizes the file, checks that the result remains below its own folder mount, and verifies that the file size matches both path and media index rows. Copies with the same hash are ordered by folder ID and relative path.
 
 ## Database operations
 
@@ -56,6 +56,6 @@ Anime Server must not issue `INSERT`, `DELETE`, `TRUNCATE`, DDL, grants, schema 
 
 ## Recommended runtime permissions
 
-Create and grant a dedicated database role outside this service. It needs `CONNECT`, schema `USAGE`, `SELECT` on the four tables above, and column-level `UPDATE` on only `watch_position`, `video_stream_index`, `audio_stream_index`, and `subtitle_stream_index` in `public.media_file`. Do not give the service DDL permissions.
+The shared account also serves tools and PostgREST, so its effective permissions must cover their requirements as well as `CONNECT`, schema `USAGE`, `SELECT` on the four tables above, and updates to playback settings. Review the shared-account risks and role switching in the [environment reference](../environment.md). Do not grant unnecessary permissions.
 
 Never use production credentials for write tests. Run database integration checks only against a disposable PostgreSQL instance or isolated test database.

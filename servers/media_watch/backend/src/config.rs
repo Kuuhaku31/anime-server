@@ -2,7 +2,7 @@
 // servers/media_watch/backend/src/config.rs
 // 从进程环境读取并校验服务, PostgreSQL 和弹幕默认配置.
 
-use std::env;
+use std::{collections::BTreeMap, env};
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -13,8 +13,6 @@ mod tests;
 /// 保存 anime-server 启动所需的环境配置.
 #[derive(Clone)]
 pub(crate) struct AppConfigManager {
-    /// 浏览器默认是否使用深色主题.
-    pub(crate) default_dark_mode: bool,
     /// 媒体探测, 编码和校验共用的最大进程名额.
     pub(crate) max_processes: usize,
     /// 单个编码任务的基础线程数.
@@ -27,8 +25,8 @@ pub(crate) struct AppConfigManager {
     pub(crate) danmaku: DanmakuSettings,
     /// PostgreSQL 连接参数, 密码不会进入日志或序列化数据.
     pub(crate) postgres: PostgresConfig,
-    /// anime-tool 为当前媒体挂载配置的逻辑 folder ID.
-    pub(crate) media_folder_id: String,
+    /// 允许媒体查询使用的文件夹标识.
+    pub(crate) folder_ids: Vec<String>,
 }
 
 /// 保存由环境变量配置的 PostgreSQL 连接参数.
@@ -67,7 +65,6 @@ pub(crate) struct DanmakuSettings {
 impl Default for AppConfigManager {
     fn default() -> Self {
         Self {
-            default_dark_mode: true,
             max_processes: 2,
             ffmpeg_threads: 2,
             max_total_ffmpeg_threads: 16,
@@ -87,7 +84,7 @@ impl Default for AppConfigManager {
                 password: "test".to_owned(),
                 database: "test".to_owned(),
             },
-            media_folder_id: "test".to_owned(),
+            folder_ids: vec!["test".to_owned()],
         }
     }
 }
@@ -105,42 +102,38 @@ impl AppConfigManager {
         };
         ensure!(postgres.port > 0, "PG_PORT must not be zero");
 
-        let media_folder_id = required_environment("MEDIA_FOLDER_ID")?;
-        ensure!(
-            !media_folder_id.is_empty()
-                && media_folder_id.len() <= 64
-                && media_folder_id.bytes().all(|byte|
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')),
-            "MEDIA_FOLDER_ID must contain 1..64 ASCII letters, digits, '_' or '-'"
-        );
+        let folders: BTreeMap<String, String> = serde_json::from_str(&required_environment("FOLDER_IDS")?)
+            .context("FOLDER_IDS must be a JSON object mapping IDs to paths")?;
+        ensure!(!folders.is_empty(), "FOLDER_IDS must not be empty");
+        for id in folders.keys() {
+            ensure!(valid_folder_id(id), "FOLDER_IDS contains an invalid folder ID");
+        }
 
         let config = Self {
-            default_dark_mode: environment_or("DEFAULT_DARK_MODE", "true")?
-                .parse::<bool>().context("DEFAULT_DARK_MODE must be true or false")?,
-            max_processes: environment_or("MAX_PROCESSES", "2")?
-                .parse().context("MAX_PROCESSES must be an integer")?,
-            ffmpeg_threads: environment_or("FFMPEG_THREADS", "2")?
-                .parse().context("FFMPEG_THREADS must be an integer")?,
-            max_total_ffmpeg_threads: environment_or("MAX_TOTAL_FFMPEG_THREADS", "16")?
-                .parse().context("MAX_TOTAL_FFMPEG_THREADS must be an integer")?,
-            startup_timeout_seconds: environment_or("STARTUP_TIMEOUT_SECONDS", "90")?
-                .parse().context("STARTUP_TIMEOUT_SECONDS must be an integer")?,
+            max_processes: environment_or("MEDIA_WATCH_MAX_PROCESSES", "2")?
+                .parse().context("MEDIA_WATCH_MAX_PROCESSES must be an integer")?,
+            ffmpeg_threads: environment_or("MEDIA_WATCH_FFMPEG_THREADS", "2")?
+                .parse().context("MEDIA_WATCH_FFMPEG_THREADS must be an integer")?,
+            max_total_ffmpeg_threads: environment_or("MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS", "16")?
+                .parse().context("MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS must be an integer")?,
+            startup_timeout_seconds: environment_or("MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS", "90")?
+                .parse().context("MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS must be an integer")?,
             danmaku: DanmakuSettings {
-                enabled: environment_or("DANMAKU_ENABLED", "true")?
-                    .parse().context("DANMAKU_ENABLED must be true or false")?,
-                font_size: environment_or("DANMAKU_FONT_SIZE", "28")?
-                    .parse().context("DANMAKU_FONT_SIZE must be a number")?,
-                outline_width: environment_or("DANMAKU_OUTLINE_WIDTH", "1.5")?
-                    .parse().context("DANMAKU_OUTLINE_WIDTH must be a number")?,
-                opacity: environment_or("DANMAKU_OPACITY", "0.9")?
-                    .parse().context("DANMAKU_OPACITY must be a number")?,
-                display_area_percent: environment_or("DANMAKU_DISPLAY_AREA_PERCENT", "75")?
-                    .parse().context("DANMAKU_DISPLAY_AREA_PERCENT must be a number")?,
-                time_offset_seconds: environment_or("DANMAKU_TIME_OFFSET_SECONDS", "0")?
-                    .parse().context("DANMAKU_TIME_OFFSET_SECONDS must be a number")?,
+                enabled: environment_or("MEDIA_WATCH_DANMAKU_ENABLED", "true")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_ENABLED must be true or false")?,
+                font_size: environment_or("MEDIA_WATCH_DANMAKU_FONT_SIZE", "28")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_FONT_SIZE must be a number")?,
+                outline_width: environment_or("MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH", "1.5")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH must be a number")?,
+                opacity: environment_or("MEDIA_WATCH_DANMAKU_OPACITY", "0.9")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_OPACITY must be a number")?,
+                display_area_percent: environment_or("MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT", "75")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT must be a number")?,
+                time_offset_seconds: environment_or("MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS", "0")?
+                    .parse().context("MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS must be a number")?,
             },
             postgres,
-            media_folder_id,
+            folder_ids: folders.into_keys().collect(),
         };
         config.validate()?;
         Ok(config)
@@ -150,30 +143,36 @@ impl AppConfigManager {
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             (2..=16).contains(&self.max_processes),
-            "MAX_PROCESSES must be 2..16, including one reserved validation slot"
+            "MEDIA_WATCH_MAX_PROCESSES must be 2..16, including one reserved validation slot"
         );
-        ensure!((1..=32).contains(&self.ffmpeg_threads), "FFMPEG_THREADS must be 1..32");
+        ensure!((1..=32).contains(&self.ffmpeg_threads), "MEDIA_WATCH_FFMPEG_THREADS must be 1..32");
         ensure!(
             (self.ffmpeg_threads..=256).contains(&self.max_total_ffmpeg_threads),
-            "MAX_TOTAL_FFMPEG_THREADS must be between FFMPEG_THREADS and 256"
+            "MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS must be between MEDIA_WATCH_FFMPEG_THREADS and 256"
         );
         ensure!(
             (10..=600).contains(&self.startup_timeout_seconds),
-            "STARTUP_TIMEOUT_SECONDS must be 10..600"
+            "MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS must be 10..600"
         );
         self.danmaku.validate()
     }
+}
+
+/// 校验媒体文件夹标识仅包含允许的 ASCII 字符.
+pub(crate) fn valid_folder_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 impl DanmakuSettings {
     /// 拒绝非有限数字和超出画面布局支持范围的默认设置.
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, value, minimum, maximum) in [
-            ("DANMAKU_FONT_SIZE", self.font_size, 12.0, 72.0),
-            ("DANMAKU_OUTLINE_WIDTH", self.outline_width, 0.0, 6.0),
-            ("DANMAKU_OPACITY", self.opacity, 0.1, 1.0),
-            ("DANMAKU_DISPLAY_AREA_PERCENT", self.display_area_percent, 10.0, 100.0),
-            ("DANMAKU_TIME_OFFSET_SECONDS", self.time_offset_seconds, -120.0, 120.0),
+            ("MEDIA_WATCH_DANMAKU_FONT_SIZE", self.font_size, 12.0, 72.0),
+            ("MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH", self.outline_width, 0.0, 6.0),
+            ("MEDIA_WATCH_DANMAKU_OPACITY", self.opacity, 0.1, 1.0),
+            ("MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT", self.display_area_percent, 10.0, 100.0),
+            ("MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS", self.time_offset_seconds, -120.0, 120.0),
         ] {
             ensure!(
                 value.is_finite() && (minimum..=maximum).contains(&value),

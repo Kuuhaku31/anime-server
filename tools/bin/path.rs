@@ -38,7 +38,7 @@ fn main() {
 /// 扫描指定文件夹, 成功完成扫描后再原子同步路径表.
 fn run() -> Result<()> {
     let env = utils::EnvConfig::load(false)?;
-    let folders = MediaFolders::parse(&env.media_folders_json()?)?;
+    let folders = MediaFolders::parse(&env.folder_ids_json()?)?;
     let requested = std::env::args().skip(1).collect::<Vec<_>>();
     if requested.is_empty() {
         bail!("用法: path <folder_id...>");
@@ -51,7 +51,7 @@ fn run() -> Result<()> {
             bail!("folder_id 重复: {id}");
         }
         let folder = folders.get(&id)
-            .with_context(|| format!("MEDIA_FOLDERS 未配置 folder_id: {id}"))?;
+            .with_context(|| format!("FOLDER_IDS 未配置 folder_id: {id}"))?;
         selected.push(folder);
     }
 

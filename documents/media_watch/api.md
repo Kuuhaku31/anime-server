@@ -10,7 +10,7 @@ Returns the dark-mode default and danmaku display defaults.
 
 ### `GET /api/media`
 
-Returns indexed media in the configured `MEDIA_FOLDER_ID`. Each item contains `file_id` as 64-character SHA-256 hex, `/media` path, indexed `file_size`, saved playback `configs`, and a nullable read-only `episode_id`. The endpoint does not scan or probe files.
+Returns indexed media in the configured `FOLDER_IDS`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<folder_id>/<related_path>` path, indexed `file_size`, saved playback `configs`, and a nullable read-only `episode_id`. The endpoint does not scan or probe files.
 
 ### `GET /api/media/{file_id}/metadata`
 

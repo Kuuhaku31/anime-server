@@ -311,14 +311,21 @@ export class Library extends EventTarget {
     cacheAdd.disabled = !sourceFile || !this.metadata.has(sourceFile.file_id)
       || !this.selections.get(sourceFile.path) || this.building.has(sourceFile.path);
     cacheAdd.textContent = sourceFile && this.building.has(sourceFile.path) ? "Adding cache..." : "Add cache";
-    const rows = sortFiles(this.files, this.sort, this.metadata).map((file) => this.row(file));
+    const names = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const file of this.files) {
+      const name = fileName(file);
+      if (names.has(name)) duplicates.add(name);
+      names.add(name);
+    }
+    const rows = sortFiles(this.files, this.sort, this.metadata).map((file) => this.row(file, duplicates));
     this.container.replaceChildren(...rows);
     if (!rows.length) this.container.textContent =
       "No indexed media found. Run anime-tool path and media to update the shared index.";
   }
 
   /** 创建一个可独立展开的路径条目及可选详情. */
-  private row(file: MediaEntry): HTMLDetailsElement {
+  private row(file: MediaEntry, duplicates: ReadonlySet<string>): HTMLDetailsElement {
     const { path, file_id: fileId, configs } = file;
     const expanded = this.expanded.has(path);
     const info = this.metadata.get(fileId) ?? null;
@@ -332,7 +339,7 @@ export class Library extends EventTarget {
     summary.dataset.path = path;
     summary.setAttribute("aria-label", `${expanded ? "Collapse" : "Expand"} ${fileName(file)}`);
     const name = document.createElement("strong");
-    name.textContent = fileName(file);
+    name.textContent = duplicates.has(fileName(file)) ? path : fileName(file);
     name.title = path;
     const detail = document.createElement("span");
     detail.className = "file-summary-meta";

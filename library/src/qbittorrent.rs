@@ -6,8 +6,8 @@ use std::env;
 use std::path::PathBuf;
 
 
-const QB_URL: &str = "QBITTORRENT_URL";
-const PORT: &str = "PORT";
+const QB_URL: &str = "QB_URL";
+const QB_PORT: &str = "QB_PORT";
 const QB_USERNAME: &str = "QB_USERNAME";
 const QB_PASSWORD: &str = "QB_PASSWORD";
 
@@ -19,16 +19,21 @@ pub struct QbConfig {
 }
 
 impl QbConfig {
+    /// 读取统一的 qBittorrent 环境变量.
     pub fn from_env() -> Result<Self, String> {
 
         // 读取字符串类型的环境变量
         let url = env::var(QB_URL)
             .map_err(|e| e.to_string())?;
-        let port = env::var(PORT).ok().and_then(|p| {
-            p.parse::<u16>()
-                .map_err(|e| eprintln!("获取 {} 失败: {}", PORT, e))
-                .ok()
-        });
+        let port = match env::var(QB_PORT) {
+            Ok(value) => {
+                let port = value.parse::<u16>().map_err(|_| "QB_PORT 必须是有效端口".to_owned())?;
+                if port == 0 { return Err("QB_PORT 不能为 0".to_owned()); }
+                Some(port)
+            }
+            Err(env::VarError::NotPresent) => None,
+            Err(error) => return Err(format!("读取 QB_PORT 失败: {error}")),
+        };
         let username = env::var(QB_USERNAME)
             .map_err(|e| eprintln!("获取 {} 失败: {}", QB_USERNAME, e))
             .ok();
@@ -60,13 +65,24 @@ impl QbConfig {
         println!("}}");
     }
 
+    /// 使用配置的端口连接 qBittorrent 并执行登录.
     pub fn create_client_and_login(&self) -> Result<reqwest::blocking::Client, String> {
+        let mut url = reqwest::Url::parse(&self.url).map_err(|_| "QB_URL 不是有效的 URL".to_owned())?;
+        if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none()
+            || !url.username().is_empty() || url.password().is_some()
+        {
+            return Err("QB_URL 必须是不含凭据的 HTTP 或 HTTPS 地址".to_owned());
+        }
+        if let Some(port) = self.port {
+            if port == 0 { return Err("QB_PORT 不能为 0".to_owned()); }
+            url.set_port(Some(port)).map_err(|_| "无法设置 QB_PORT".to_owned())?;
+        }
         let client = reqwest::blocking::Client::builder()
         .cookie_store(true)
         .build()
         .map_err(|e| e.to_string())?;
         let _ = client
-            .post(format!("{}/api/v2/auth/login", self.url))
+            .post(format!("{}/api/v2/auth/login", url.as_str().trim_end_matches('/')))
             .form(&[("username", &self.username.as_ref().ok_or("缺少用户名")?), ("password", &self.password.as_ref().ok_or("缺少密码")?)])
             .send()
             // .context("请求 qBittorrent 登录失败").map_err(|e| e.to_string())?

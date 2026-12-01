@@ -68,7 +68,7 @@ fn run() -> Result<()> {
     let _cli = Cli::parse();
     let env = utils::EnvConfig::load(false)?;
     let config = env.bgm()?;
-    let mut db = env.connect_main(None)?;
+    let mut db = env.connect_configured()?;
     // 获取全部动画 ID, 忽略 NULL 并去重排序.
     let ids: Vec<i32> = db.query(
         utils::sql!("bgm/select_ids.sql"),

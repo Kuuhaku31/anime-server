@@ -12,7 +12,7 @@
 - 可交互的终端.
 
 程序启动时加载当前目录 `.env`, 进程环境变量优先. 数据库连接使用
-`PG_HOST`, `PG_USER`, `PG_PASSWORD` 和可选 `PG_PORT`, 数据库名固定为 `main`.
+`PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和可选 `PG_PORT`.
 样式和 MPV 配置也可通过下表的 `KG_PLAY_*` 环境变量提供.
 
 弹幕从 `public.dandanplay_danmaku` 按以下条件读取:

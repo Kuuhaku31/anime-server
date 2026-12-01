@@ -12,13 +12,14 @@ pub struct PostgresConfig {
 
 impl PostgresConfig {
 
+    /// 读取统一的 PostgreSQL 环境变量.
     pub fn new_from_env() -> Self {
         Self {
-            host: std::env::var("POSTGRESQL_URL").expect("POSTGRESQL_URL not set"),
-            port: std::env::var("POSTGRESQL_PORT").ok().map(|s| s.parse().expect("POSTGRESQL_PORT must be a number")),
-            username: std::env::var("POSTGRESQL_USERNAME").ok(),
-            password: std::env::var("POSTGRESQL_PASSWORD").ok(),
-            database: std::env::var("POSTGRESQL_DATABASE").ok(),
+            host: std::env::var("PG_HOST").expect("PG_HOST not set"),
+            port: std::env::var("PG_PORT").ok().map(|s| s.parse().expect("PG_PORT must be a number")),
+            username: std::env::var("PG_USER").ok(),
+            password: std::env::var("PG_PASSWORD").ok(),
+            database: std::env::var("PG_DB").ok(),
         }
     }
 

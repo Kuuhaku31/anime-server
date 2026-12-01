@@ -118,7 +118,7 @@ pub(crate) fn router() -> Router {
 /// 提供前端初始化所需的主题和弹幕默认设置.
 async fn get_config() -> GetConfigResponse {
     Json(ConfigResponseBody {
-        default_dark_mode: services::config().default_dark_mode,
+        default_dark_mode: true,
         danmaku: services::config().danmaku.clone(),
     })
 }

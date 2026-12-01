@@ -166,8 +166,8 @@ fn run() -> Result<()> {
     println!("读取剧集 {} 的弹幕...", cli.ddp_epi_id);
 
     let mut db = env
-        .connect_main(None)
-        .context("连接 PostgreSQL main 数据库失败")?;
+        .connect_configured()
+        .context("连接 PostgreSQL 数据库失败")?;
     let comments = load_danmaku(&mut db, cli.ddp_epi_id)?;
     drop(db);
     if interrupted.load(Ordering::Relaxed) {

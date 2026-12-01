@@ -17,6 +17,8 @@ cargo run --bin <程序名> -- <程序参数>
 
 ## 共用配置
 
+所有环境变量, 格式和默认值见[环境变量文档](../../environment.md).
+
 ### PostgreSQL
 
 多数 PostgreSQL 工具读取当前工作目录下的 `.env`, 已存在的进程环境变量优先:
@@ -27,12 +29,10 @@ cargo run --bin <程序名> -- <程序参数>
 | `PG_PORT`     | 可选端口, 省略时使用驱动默认值     |
 | `PG_USER`     | 数据库用户名                       |
 | `PG_PASSWORD` | 数据库密码                         |
-| `PG_DB`       | 使用配置数据库的命令所需的数据库名 |
+| `PG_DB`       | 所有数据库工具使用的数据库名       |
 
-`set-ids`, `bgm`, `mikan`, `ddp`, `ddp-pkg`, `ddp-danmaku-db`
-和 `kg-play` 固定连接 `main` 数据库, 不使用 `PG_DB` 选择数据库.
-`qb`, `path`, `media` 和 `media-identify` 使用 `PG_DB`.
-`ods2pg` 使用 `PG_DB`, 也可通过命令行指定数据库连接.
+所有数据库工具使用 `PG_DB`; `ods2pg` 也可通过命令行指定数据库连接.
+升级前请核对目标数据库, 特别是 `set-ids` 会清空并覆盖 `public.ids`.
 这些连接使用 PostgreSQL 驱动的 `NoTls`.
 
 ### Dandanplay 通用选项
@@ -69,7 +69,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [bgm](../../../tools/bin/bgm.rs)
 
-- 功能: 从 `main.public.ids.bgm_ani_id` 读取去重 ID, 获取动画详情和全部剧集分页,
+- 功能: 从 `public.ids.bgm_ani_id` 读取去重 ID, 获取动画详情和全部剧集分页,
   逐动画事务化更新 `bangumi_anime` 和 `bangumi_episode`.
 - 输入参数: 无位置参数. `BANGUMI_API_BASE` 可覆盖 API 地址,
   `REQUEST_TIMEOUT` 和 `REQUEST_DELAY` 控制请求.
@@ -96,7 +96,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [ddp](../../../tools/bin/ddp.rs)
 
-- 功能: 从 `main.public.view_ids.ddp_ani_id` 读取动画 ID, 获取详情并逐动画事务化
+- 功能: 从 `public.view_ids.ddp_ani_id` 读取动画 ID, 获取详情并逐动画事务化
   更新 `dandanplay_anime` 和 `dandanplay_episode`.
 - 输入参数: 无位置参数; 接受 Dandanplay 通用选项.
 - 外部组件: PostgreSQL `main`; 带签名认证的 Dandanplay 动画详情 API;
@@ -155,7 +155,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [mikan](../../../tools/bin/mikan.rs)
 
-- 功能: 从 `main.public.view_ids.mikan_rss_id` 读取订阅 ID, 获取并解析蜜柑 RSS,
+- 功能: 从 `public.view_ids.mikan_rss_id` 读取订阅 ID, 获取并解析蜜柑 RSS,
   逐订阅更新 `mikan_rss` 和 `mikan_torrent`; 不下载 torrent 文件.
 - 输入参数: 无位置参数. `MIKAN_RSS_BASE` 可覆盖 RSS 地址,
   `REQUEST_TIMEOUT` 和 `REQUEST_DELAY` 控制请求.
@@ -187,7 +187,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [set-ids](../../../tools/bin/set-ids.rs)
 
-- 功能: 读取单列 Bangumi ID 文本, 在单个事务中清空并替换 PostgreSQL `main.public.ids`
+- 功能: 读取单列 Bangumi ID 文本, 在单个事务中清空并替换 PostgreSQL `public.ids`
   的数据, 不删除表结构.
 - 输入参数: `<input>`; 每行仅包含一个正的 32 位整数 `bgm_ani_id`,
   空行和 `#` 开头的行跳过, 旧多列格式会报错.
@@ -269,7 +269,7 @@ cargo run --bin <程序名> -- <程序参数>
   媒体可以是 MPV 支持的本地路径或网络地址. 字号范围为 `8..=60`, 描边为
   `0..=8`, 偏移为 `-600..=600` 秒, 速度为 `0.5..=3.0`, 密度为
   `0.1..=1.0`, 弹幕帧率为 `0..=240`, 其中 `0` 跟随原视频.
-- 外部组件: Linux 交互式终端; PostgreSQL `main.public.dandanplay_danmaku`;
+- 外部组件: Linux 交互式终端; PostgreSQL `public.dandanplay_danmaku`;
   MPV 子进程和 Unix socket JSON IPC; 临时 ASS 和日志文件; 媒体源.
   `KG_PLAY_MPV` 可指定 MPV 路径; `KG_PLAY_FONT`, `KG_PLAY_FONT_SIZE`,
   `KG_PLAY_ALPHA`, `KG_PLAY_BOLD`, `KG_PLAY_BORDER`, `KG_PLAY_OFFSET`,

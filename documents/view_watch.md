@@ -9,20 +9,23 @@
 ## 部署和安全
 
 两个 Compose 服务分别运行 Nginx 静态站点和官方 PostgREST. 仅 Nginx
-绑定宿主机 `0.0.0.0:${PORT}`, PostgREST 不暴露宿主机端口.
+绑定宿主机 `0.0.0.0:${VIEW_WATCH_PORT}`, PostgREST 不暴露宿主机端口.
 外部访问必须通过可信反向代理提供 HTTPS, 认证和访问控制.
 应用本身不认证, 能访问站点的用户都能修改所有文件的该字段和观看记录.
 受信用户也可以直接调用 REST 接口批量修改, 不受页面交互限制.
 同源资源必须可信, 防止通过 XSS 利用用户的写入权限.
 
-从仓库根目录复制 `examples/.env.example` 为 `.env`, 设置 `VIEW_WATCH_PORT` 和 `PGRST_DB_URI`.
-URI 中用户名或密码包含保留字符时需按 URL 规则百分号编码.
+从仓库根目录复制 `examples/.env.example` 为 `.env`, 并复制
+`examples/compose.yml` 为 `compose.yml`. 设置 `VIEW_WATCH_PORT`,
+共享的 `PG_*` 数据库连接和媒体挂载.
+完整配置及单独启动方式见[环境变量文档](environment.md).
 `.env` 不复制到镜像, 不提交到版本控制. Compose 配置或容器环境中
 仍可能被有宿主机访问权限的用户读取, 需限制权限并采用部署平台密钥管理.
 
 ```bash
 cp examples/.env.example .env
-# 编辑 .env 并配置 PostgreSQL 连接.
+cp examples/compose.yml compose.yml
+# 编辑 .env 和 compose.yml, 配置 PostgreSQL 连接及媒体挂载.
 docker compose config --quiet
 docker compose up -d --build
 curl --fail "http://127.0.0.1:${VIEW_WATCH_PORT:-56082}/health"
@@ -34,24 +37,26 @@ curl --fail "http://127.0.0.1:${VIEW_WATCH_PORT:-56082}/health"
 
 ## 数据库权限
 
-先备份并审阅 `database/rename_episode_rating.sql`, 由管理员在目标数据库执行
+先备份并审阅 `servers/view_watch/database/rename_episode_rating.sql`, 由管理员在目标数据库执行
 一次迁移, 将 `watch_episode.reating` 和视图输出列重命名为 `rating`.
 迁移会同时重命名评分检查约束, 保留数据及现有授权.
 如果数据库已经使用 `rating`, 不要重复执行此迁移.
 重命名前请检查其他客户端是否仍依赖旧字段名称.
 
-在隔离环境审阅 `database/grants.sql`, 然后由管理员在目标数据库执行:
+在隔离环境审阅 `servers/view_watch/database/grants.sql`, 然后由管理员在目标数据库执行:
 
 ```bash
-psql -v ON_ERROR_STOP=1 -d main -f database/grants.sql
+psql -v ON_ERROR_STOP=1 -d main -f servers/view_watch/database/grants.sql
 ```
 
 迁移和授权脚本通过 PostgreSQL 通知 PostgREST 刷新 schema 缓存.
 如服务未接收通知, 需要重新加载 PostgREST schema 缓存.
 
 脚本创建无密码的 `watch_gateway` 登录角色和 `watch_user` 非登录角色,
-将后者授予前者. 登录角色的密码应由管理员使用 `psql` 的 `\password`
-交互设置, 再写入部署环境. 用户必须具备数据库 CONNECT 权限.
+将后者授予前者. 共享的 `PG_USER` 不一定是 `watch_gateway`, 管理员必须
+审阅并确保它具备切换到所配置匿名角色的权限以及数据库 CONNECT 权限.
+共享账号还需满足播放器和工具的权限要求, 不再提供独立账号隔离.
+密码应由管理员安全设置并写入部署环境.
 
 脚本授予两个视图查询, `media_file.file_sha256/ddp_epi_id` 查询及
 `ddp_epi_id` 单列更新, 以及 `watch_episode` 三个字段的查询, 插入,
@@ -102,7 +107,7 @@ Mikan RSS ID 支持输入整数精确筛选, 留空时显示全部 ID.
 
 ### 观看剧集
 
-数据库更新时执行 `database/episode_airdate.sql`, 为视图追加
+数据库更新时执行 `servers/view_watch/database/episode_airdate.sql`, 为视图追加
 `bgm_epi_airdate` 和 `bgm_epi_weekday`, 星期为 ISO 1 到 7, 对应星期一到星期日.
 该脚本同时追加 `mikan_rss_title`, 表格在 RSS ID 后展示并支持搜索蜜柑标题.
 表格采用紧凑行高, 绿色底色表示已观看, 紫色底色表示未观看.

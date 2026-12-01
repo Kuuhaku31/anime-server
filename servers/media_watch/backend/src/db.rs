@@ -45,12 +45,12 @@ pub(crate) struct MediaSourceRecord {
     pub(crate) configs: MediaConfigs,
 }
 
-/// 保存 PostgreSQL 连接池, 当前逻辑 folder 和容器媒体根目录.
+/// 保存 PostgreSQL 连接池, 授权的逻辑文件夹和容器媒体根目录.
 pub(crate) struct DatabaseManager {
     /// 当前服务唯一 PostgreSQL 连接池.
     pool: PgPool,
-    /// anime-tool 为当前挂载维护的逻辑 folder ID.
-    folder_id: String,
+    /// 当前服务允许访问的逻辑文件夹标识.
+    folder_ids: Vec<String>,
     /// 当前容器媒体根目录, 通常为 `/media`.
     media_root: PathBuf,
 }
@@ -59,7 +59,7 @@ impl DatabaseManager {
     /// 建立 PostgreSQL 连接并只读验证运行所需的共享表结构.
     pub(crate) async fn initialize(
         config: &PostgresConfig,
-        folder_id: String,
+        folder_ids: Vec<String>,
         media_root: PathBuf,
     ) -> Result<Self> {
         let options = PgConnectOptions::new()
@@ -74,7 +74,7 @@ impl DatabaseManager {
             .connect_with(options)
             .await
             .context("cannot connect to PostgreSQL")?;
-        let manager = Self { pool, folder_id, media_root };
+        let manager = Self { pool, folder_ids, media_root };
         manager.validate_schema().await?;
         Ok(manager)
     }
@@ -109,10 +109,10 @@ impl DatabaseManager {
         Ok(())
     }
 
-    /// 读取当前 folder 已完整建立 SHA-256 关联的媒体列表.
+    /// 读取所有授权文件夹中已完整建立 SHA-256 关联的媒体列表.
     pub(crate) async fn list_paths_with_configs(&self) -> Result<MediaPathList, sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
              p.file_size, mf.watch_position, mf.video_stream_index, \
              mf.audio_stream_index, mf.subtitle_stream_index, \
              CASE WHEN mf.ddp_epi_id > 0 THEN mf.ddp_epi_id ELSE NULL END AS episode_id \
@@ -120,19 +120,17 @@ impl DatabaseManager {
              JOIN public.path_file AS pf \
                ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
              JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 \
+             WHERE p.folder_id = ANY($1::text[]) \
                AND lower(p.related_path) ~ \
                  '\\.(mp4|mkv|avi|mov|m4v|webm|ts|m2ts|mts|wmv|flv|mpg|mpeg|vob|ogv|3gp)$' \
-             ORDER BY p.related_path COLLATE \"C\"",
+             ORDER BY p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
         )
-        .bind(&self.folder_id)
+        .bind(&self.folder_ids)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
             .map(|row| {
-                let related_path: String = row.try_get("related_path")?;
-                validate_related_path(&related_path)
-                    .map_err(|_| sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()))?;
+                let path = self.row_path(&row)?;
                 let configs = MediaConfigs {
                     position: row.try_get("watch_position")?,
                     video_stream_index: row.try_get("video_stream_index")?,
@@ -141,7 +139,7 @@ impl DatabaseManager {
                 };
                 Ok(MediaPathRecord {
                     file_id: row.try_get("file_id")?,
-                    path: self.media_root.join(related_path),
+                    path,
                     file_size: row.try_get("file_size")?,
                     configs,
                     episode_id: row.try_get("episode_id")?,
@@ -150,14 +148,14 @@ impl DatabaseManager {
             .collect()
     }
 
-    /// 按 SHA-256 查找当前 folder 中排序后的源路径副本.
+    /// 按 SHA-256 查找所有授权文件夹中稳定排序的源路径副本.
     pub(crate) async fn paths_with_configs_by_id(
         &self,
         file_id: &str,
     ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
         let hash = decode_sha256(file_id)?;
         let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
              p.file_size AS path_size, mf.file_size AS media_size, \
              mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
              mf.subtitle_stream_index \
@@ -165,21 +163,21 @@ impl DatabaseManager {
              JOIN public.path_file AS pf \
                ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
              JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 AND pf.file_sha256 = $2 \
-             ORDER BY p.related_path COLLATE \"C\"",
+             WHERE p.folder_id = ANY($1::text[]) AND pf.file_sha256 = $2 \
+             ORDER BY p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
         )
-        .bind(&self.folder_id)
+        .bind(&self.folder_ids)
         .bind(hash.to_vec())
         .fetch_all(&self.pool)
         .await?;
         self.map_source_rows(rows)
     }
 
-    /// 按当前 folder 的逻辑路径读取已登记的媒体身份和播放配置.
+    /// 按授权文件夹的逻辑路径读取已登记的媒体身份和播放配置.
     pub(crate) async fn source_by_path(&self, path: &Path) -> Result<Option<MediaSourceRecord>, sqlx::Error> {
-        let related_path = self.related_path(path)?;
+        let (folder_id, related_path) = self.related_path(path)?;
         let row = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
              p.file_size AS path_size, mf.file_size AS media_size, \
              mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
              mf.subtitle_stream_index \
@@ -189,7 +187,7 @@ impl DatabaseManager {
              JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
              WHERE p.folder_id = $1 AND p.related_path = $2",
         )
-        .bind(&self.folder_id)
+        .bind(folder_id)
         .bind(related_path)
         .fetch_optional(&self.pool)
         .await?;
@@ -208,7 +206,7 @@ impl DatabaseManager {
         }
         let hash_values = hashes.iter().map(|hash| hash.to_vec()).collect::<Vec<_>>();
         let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.related_path, \
+            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
              p.file_size AS path_size, mf.file_size AS media_size, \
              mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
              mf.subtitle_stream_index \
@@ -216,10 +214,10 @@ impl DatabaseManager {
              JOIN public.path_file AS pf \
                ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
              JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 AND pf.file_sha256 = ANY($2::bytea[]) \
-             ORDER BY pf.file_sha256, p.related_path COLLATE \"C\"",
+             WHERE p.folder_id = ANY($1::text[]) AND pf.file_sha256 = ANY($2::bytea[]) \
+             ORDER BY pf.file_sha256, p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
         )
-        .bind(&self.folder_id)
+        .bind(&self.folder_ids)
         .bind(hash_values)
         .fetch_all(&self.pool)
         .await?;
@@ -232,7 +230,7 @@ impl DatabaseManager {
         path: &Path,
         configs: &MediaConfigs,
     ) -> Result<(), sqlx::Error> {
-        let related_path = self.related_path(path)?;
+        let (folder_id, related_path) = self.related_path(path)?;
         let updated = sqlx::query_scalar::<_, String>(
             "UPDATE public.media_file AS mf SET \
              watch_position = $3, video_stream_index = $4, \
@@ -244,7 +242,7 @@ impl DatabaseManager {
                AND mf.file_sha256 = pf.file_sha256 \
              RETURNING encode(mf.file_sha256, 'hex')",
         )
-        .bind(&self.folder_id)
+        .bind(folder_id)
         .bind(related_path)
         .bind(configs.position)
         .bind(configs.video_stream_index)
@@ -299,15 +297,20 @@ impl DatabaseManager {
         .collect()
     }
 
-    /// 校验源文件位于媒体根目录内且大小同时符合两张索引表.
+    /// 校验源文件位于所属挂载目录内且大小同时符合两张索引表.
     pub(crate) async fn resolve_source_file(&self, source: &MediaSourceRecord) -> Result<PathBuf> {
+        let (folder_id, _) = self.related_path(&source.path)?;
         let media_root = tokio::fs::canonicalize(&self.media_root)
             .await
             .context("media root is unavailable")?;
+        let folder_root = tokio::fs::canonicalize(self.media_root.join(&folder_id))
+            .await
+            .context("media folder is unavailable")?;
+        ensure!(folder_root == media_root.join(&folder_id), "media folder resolves outside its mount");
         let path = tokio::fs::canonicalize(&source.path)
             .await
             .with_context(|| format!("media file is unavailable: {}", source.path.display()))?;
-        ensure!(path.starts_with(&media_root), "media path resolves outside /media");
+        ensure!(path.starts_with(&folder_root), "media path resolves outside its folder");
         let metadata = tokio::fs::metadata(&path).await?;
         ensure!(metadata.is_file(), "media path is not a regular file");
         ensure!(
@@ -320,12 +323,9 @@ impl DatabaseManager {
 
     /// 将数据库逻辑相对路径安全地转换为容器媒体路径.
     fn map_source_row(&self, row: sqlx::postgres::PgRow) -> Result<MediaSourceRecord, sqlx::Error> {
-        let related_path: String = row.try_get("related_path")?;
-        validate_related_path(&related_path)
-            .map_err(|_| sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()))?;
         Ok(MediaSourceRecord {
             file_id: row.try_get("file_id")?,
-            path: self.media_root.join(related_path),
+            path: self.row_path(&row)?,
             path_size: row.try_get("path_size")?,
             media_size: row.try_get("media_size")?,
             configs: MediaConfigs {
@@ -342,17 +342,23 @@ impl DatabaseManager {
         &self,
         rows: Vec<sqlx::postgres::PgRow>,
     ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
-        rows.into_iter().map(|row| {
-            let related_path: String = row.try_get("related_path")?;
-            if validate_related_path(&related_path).is_err() {
-                return Err(sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()));
-            }
-            self.map_source_row(row)
-        }).collect()
+        rows.into_iter().map(|row| self.map_source_row(row)).collect()
     }
 
-    /// 将容器绝对路径转换为当前 folder 的数据库逻辑相对路径.
-    fn related_path(&self, path: &Path) -> Result<String, sqlx::Error> {
+    /// 将已授权数据库行转换为容器媒体路径.
+    fn row_path(&self, row: &sqlx::postgres::PgRow) -> Result<PathBuf, sqlx::Error> {
+        let folder_id: String = row.try_get("folder_id")?;
+        let related_path: String = row.try_get("related_path")?;
+        if !self.folder_ids.contains(&folder_id) || !crate::config::valid_folder_id(&folder_id) {
+            return Err(sqlx::Error::Protocol("invalid folder_id in PostgreSQL".to_owned()));
+        }
+        validate_related_path(&related_path)
+            .map_err(|_| sqlx::Error::Protocol("invalid related_path in PostgreSQL".to_owned()))?;
+        Ok(self.media_root.join(folder_id).join(related_path))
+    }
+
+    /// 将容器绝对路径转换为已授权文件夹标识和数据库逻辑相对路径.
+    fn related_path(&self, path: &Path) -> Result<(String, String), sqlx::Error> {
         let relative = path.strip_prefix(&self.media_root)
             .map_err(|_| sqlx::Error::Protocol("media path is outside /media".to_owned()))?;
         let value = relative.to_str()
@@ -360,7 +366,12 @@ impl DatabaseManager {
             .replace(std::path::MAIN_SEPARATOR, "/");
         validate_related_path(&value)
             .map_err(|_| sqlx::Error::Protocol("invalid media relative path".to_owned()))?;
-        Ok(value)
+        let (folder_id, related_path) = value.split_once('/')
+            .ok_or_else(|| sqlx::Error::Protocol("media path must include a folder and file".to_owned()))?;
+        if !self.folder_ids.iter().any(|id| id == folder_id) {
+            return Err(sqlx::Error::Protocol("media folder is not authorized".to_owned()));
+        }
+        Ok((folder_id.to_owned(), related_path.to_owned()))
     }
 }
 

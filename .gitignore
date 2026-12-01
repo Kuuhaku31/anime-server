@@ -3,6 +3,7 @@
 **/dist/
 /.playwright-mcp/
 /.env
+/compose.yml
 *.db
 *.db-shm
 *.db-wal

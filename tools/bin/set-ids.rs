@@ -1,6 +1,6 @@
 
 // tools/bin/set-ids.rs
-// 读取单列 Bangumi ID 文本, 在单个事务中覆盖 PostgreSQL main 数据库的 ids 表.
+// 读取单列 Bangumi ID 文本, 在单个事务中覆盖配置数据库的 ids 表.
 
 use std::env;
 use std::fs;
@@ -11,9 +11,9 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use postgres::{Client, NoTls};
 
-/// 导入命令的参数, 数据库名称固定为 main.
+/// 导入命令的输入文件参数.
 #[derive(Parser)]
-#[command(name = "set-ids", version, about = "用文本文件覆盖 PostgreSQL main.public.ids 表")]
+#[command(name = "set-ids", version, about = "用文本文件覆盖配置数据库的 public.ids 表")]
 struct Cli {
     /// 输入文件, 每行仅包含一个正整数 bgm_ani_id.
     input: PathBuf,
@@ -27,7 +27,7 @@ fn main() {
     }
 }
 
-/// 先完整解析文件, 再连接 main 数据库并原子替换 ids 表内容.
+/// 先完整解析文件, 再连接配置数据库并原子替换 ids 表内容.
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let text = fs::read_to_string(&cli.input).with_context(|| format!("读取输入文件失败: {}", cli.input.display()))?;
@@ -55,7 +55,7 @@ fn run() -> Result<()> {
     }
     let count = writer.finish().context("批量写入 ids 表失败")?;
     tx.commit().context("提交导入事务失败")?;
-    println!("已用 {} 覆盖 main.public.ids, 写入 {count} 行", cli.input.display());
+    println!("已用 {} 覆盖 public.ids, 写入 {count} 行", cli.input.display());
     Ok(())
 }
 
@@ -81,7 +81,7 @@ fn parse_rows(text: &str) -> Result<Vec<i32>> {
     Ok(rows)
 }
 
-/// 使用 PG_* 配置连接 main, 不读取 PG_DB, 避免误写其他数据库.
+/// 使用 PG_* 配置连接指定数据库.
 fn connect_postgres() -> Result<Client> {
 
     /// 读取必需配置, 已有进程环境变量优先于 .env.
@@ -97,7 +97,7 @@ fn connect_postgres() -> Result<Client> {
     config.host(&required_env("PG_HOST")?)
         .user(&required_env("PG_USER")?)
         .password(required_env("PG_PASSWORD")?)
-        .dbname("main");
+        .dbname(&required_env("PG_DB")?);
     match env::var("PG_PORT") {
         Ok(value) => {
             let port: u16 = value.parse().context("PG_PORT 必须是有效端口")?;
@@ -109,5 +109,5 @@ fn connect_postgres() -> Result<Client> {
         Err(env::VarError::NotPresent) => {}
         Err(error) => return Err(error).context("读取 PG_PORT 失败"),
     }
-    config.connect(NoTls).context("连接 PostgreSQL main 数据库失败")
+    config.connect(NoTls).context("连接 PostgreSQL 数据库失败")
 }

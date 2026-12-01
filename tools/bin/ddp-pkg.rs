@@ -36,7 +36,7 @@ fn run() -> Result<()> {
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
     let client = utils::DdpApiClient::new(appid, appsecret, config.timeout, &config.api_base)?;
-    let mut db = env.connect_main(None)?;
+    let mut db = env.connect_configured()?;
 
     // 不依赖 ids 表, 动画和剧集任一写入失败时回滚整个动画包.
     let count = ddp_package::sync_package(&client, &mut db, cli.ddp_ani_id)?;

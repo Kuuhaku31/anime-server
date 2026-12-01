@@ -49,7 +49,7 @@ fn run() -> Result<()> {
     }
 
     let env = utils::EnvConfig::load(false)?;
-    let mut db = env.connect_main(None)?;
+    let mut db = env.connect_configured()?;
 
     // 先检查本地剧集记录, 不存在时直接结束且不请求弹幕 API.
     let episode_exists: bool = db.query_one(

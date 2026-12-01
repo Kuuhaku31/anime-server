@@ -49,7 +49,7 @@ fn main() {
 /// 只处理指定文件夹的媒体记录并保留单文件失败隔离.
 fn run() -> Result<()> {
     let env = utils::EnvConfig::load(false)?;
-    let folders = MediaFolders::parse(&env.media_folders_json()?)?;
+    let folders = MediaFolders::parse(&env.folder_ids_json()?)?;
     let folder_ids = selected_folder_ids(&folders)?;
     let mut db = env.connect_configured()?;
     let rows = db.query(
@@ -124,7 +124,7 @@ fn selected_folder_ids(folders: &MediaFolders) -> Result<Vec<String>> {
             bail!("folder_id 重复: {id}");
         }
         if folders.get(id).is_none() {
-            bail!("MEDIA_FOLDERS 未配置 folder_id: {id}");
+            bail!("FOLDER_IDS 未配置 folder_id: {id}");
         }
     }
     Ok(ids)

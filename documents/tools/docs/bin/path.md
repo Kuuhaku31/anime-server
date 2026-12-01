@@ -4,7 +4,7 @@
 
 ## 配置和运行
 
-配置 `MEDIA_FOLDERS`, 以及 `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和可选的 `PG_PORT`. 当前目录的 `.env` 可提供配置, 进程环境变量优先. 根目录映射和路径规则见 [media 配置](media.md).
+配置 `FOLDER_IDS`, 以及 `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和可选的 `PG_PORT`. 当前目录的 `.env` 可提供配置, 进程环境变量优先. 根目录映射和路径规则见 [media 配置](media.md).
 
 ```bash
 cargo run --bin path -- qb

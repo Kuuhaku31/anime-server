@@ -5,6 +5,7 @@
 ## 文档
 
 - [文档索引](docs/README.md) 和 [全部命令](docs/bin-programs.md)
+- [环境变量配置](../environment.md)
 - 路径扫描: [path](docs/bin/path.md)
 - 媒体索引: [media](docs/bin/media.md)
 - qBittorrent 同步: [qb](docs/bin/qb.md)

@@ -4,10 +4,10 @@
 
 ## 配置和运行
 
-在 `.env` 或进程环境中设置 `MEDIA_FOLDERS`, 值为 folder ID 到本机根目录的 JSON 对象:
+在 `.env` 或进程环境中设置 `FOLDER_IDS`, 值为 folder ID 到本机根目录的 JSON 对象:
 
 ```env
-MEDIA_FOLDERS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
+FOLDER_IDS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
 ```
 
 Windows 盘符路径在 Linux/WSL 下按 `/mnt/<drive>/...` 映射. 每个 ID 必须由 1 到 64 个 ASCII 字母, 数字, `_` 或 `-` 组成. 根目录必须为绝对路径.

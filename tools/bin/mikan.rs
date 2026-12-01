@@ -1,6 +1,6 @@
 
 // tools/bin/mikan.rs
-// 从 main.public.view_ids 读取蜜柑 RSS ID, 获取订阅内容并更新订阅和种子信息.
+// 从 public.view_ids 读取蜜柑 RSS ID, 获取订阅内容并更新订阅和种子信息.
 
 use std::thread;
 
@@ -21,7 +21,7 @@ type Sha1Data   = [u8; 20];
 
 /// 无位置参数的同步命令, 支持标准帮助和版本选项.
 #[derive(Parser)]
-#[command(name = "mikan", version, about = "从 main.public.view_ids 获取蜜柑 RSS 并更新种子信息")]
+#[command(name = "mikan", version, about = "从 public.view_ids 获取蜜柑 RSS 并更新种子信息")]
 struct Cli {
     /// 指定要更新的蜜柑 RSS ID, 省略时从数据库读取全部 ID
     id: Option<i32>,
@@ -58,7 +58,7 @@ fn run() -> Result<()> {
     let env = utils::EnvConfig::load(false)?;
 
     let config = env.mikan()?;
-    let mut db = env.connect_main(Some("PG_PORT 不是有效的 Unicode"))?;
+    let mut db = env.connect_configured()?;
 
     // 指定了 ID 时直接使用, 否则读取去重后的订阅 ID
     let ids: Vec<i32> = match cli.id {

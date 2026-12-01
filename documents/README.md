@@ -1,5 +1,7 @@
 # Documentation
 
+- [Environment variable reference](environment.md)
+
 ## Services
 
 - [Media watch architecture](media_watch/architecture.md)

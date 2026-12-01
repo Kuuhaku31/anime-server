@@ -26,7 +26,7 @@ pub(crate) async fn initialize() -> Result<()> {
     crate::utils::check_tools().await?;
     let database = DatabaseManager::initialize(
         &config.postgres,
-        config.media_folder_id.clone(),
+        config.folder_ids.clone(),
         PathBuf::from(constants::VIDEO_ROOT),
     ).await?;
     register(&DATABASE, database, "database")?;

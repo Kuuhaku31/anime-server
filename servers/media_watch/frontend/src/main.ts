@@ -42,10 +42,9 @@ function syncDanmaku(): void {
   danmaku.sync(path, library.episodeId(path), controller.position + (settings.value?.time_offset_seconds ?? 0));
 }
 
-/** 读取已保存的主题和弹幕设置, 再加载路径型媒体列表. */
+/** 读取弹幕设置, 再加载路径型媒体列表. */
 async function initialize(): Promise<void> {
   const config = await getConfig();
-  document.documentElement.dataset.theme = config.default_dark_mode ? "dark" : "light";
   settings.initialize(config.danmaku);
   await Promise.all([library.load(), caches.start()]);
 }

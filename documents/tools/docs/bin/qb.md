@@ -4,9 +4,9 @@
 
 ## 配置
 
-必须配置 `QB_URL`, `QB_USERNAME`, `QB_PASSWORD`, `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和 `MEDIA_FOLDERS`. `QB_PORT` 与 `PG_PORT` 可省略.
+必须配置 `QB_URL`, `QB_USERNAME`, `QB_PASSWORD`, `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和 `FOLDER_IDS`. `QB_PORT` 与 `PG_PORT` 可省略.
 
-`MEDIA_FOLDERS` 为 folder ID 到本机根目录的 JSON 对象, 格式见 [media 命令](media.md). qBittorrent 返回的绝对地址必须能映射到其中一个根目录.
+`FOLDER_IDS` 为 folder ID 到本机根目录的 JSON 对象, 格式见 [media 命令](media.md). qBittorrent 返回的绝对地址必须能映射到其中一个根目录.
 
 当前目录的 `.env` 可提供配置, 进程环境变量优先. 文件必须能在运行命令的主机上访问.
 

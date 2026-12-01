@@ -4,7 +4,7 @@ This repository contains two browser services, a shared Rust library, and the co
 
 ```text
 documents/                  Project, service, tool, and database documentation
-examples/                   Combined and per-service environment examples
+examples/                   Shared environment example
 library/                    Shared Rust library
 tools/bin/                  Media indexing, metadata, danmaku, and data tools
 servers/media_watch/        Browser player, Rust API, and HLS cache service
@@ -15,7 +15,7 @@ The root Cargo workspace builds `library`, `tools`, and the media-watch backend 
 
 ## Setup
 
-Copy `examples/.env.example` to `.env`, configure PostgreSQL and media paths, then run `docker compose up -d --build`. The media player is published at `http://localhost:${PORT}` and the view website at `http://localhost:${VIEW_WATCH_PORT}`. `watch-rest` is only accessible from the Compose network.
+Copy `examples/.env.example` to `.env` and `examples/compose.yml` to `compose.yml`. Configure PostgreSQL and matching media mounts as described in the [environment reference](documents/environment.md), then run `docker compose up -d --build`. The media player is published at `http://localhost:${MEDIA_WATCH_PORT}` and the view website at `http://localhost:${VIEW_WATCH_PORT}`. `watch-rest` is only accessible from the Compose network.
 
 Before using the media player, populate the configured folder and SHA-256 index with the bundled tools. From the repository root:
 

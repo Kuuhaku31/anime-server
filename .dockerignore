@@ -7,4 +7,5 @@ servers/view_watch/dist
 .playwright-mcp
 .git
 .env
+compose.yml
 *.db

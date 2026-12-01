@@ -178,9 +178,9 @@ impl EnvConfig {
         Ok(MikanConfig { rss_base, timeout, delay })
     }
 
-    /// 读取 MEDIA_FOLDERS JSON 对象, 由逻辑路径模块进一步校验.
-    pub fn media_folders_json(&self) -> Result<String> {
-        self.required_env("MEDIA_FOLDERS")
+    /// 读取 FOLDER_IDS JSON 对象, 由逻辑路径模块进一步校验.
+    pub fn folder_ids_json(&self) -> Result<String> {
+        self.required_env("FOLDER_IDS")
     }
 
     /// 使用 PG_DB 及其他 PG_* 环境变量连接数据库.
@@ -192,16 +192,6 @@ impl EnvConfig {
         let db = self.required_env("PG_DB")?;
         connect_postgres(&host, port, &user, &password, &db)
             .context("连接 PostgreSQL 失败")
-    }
-
-    /// 使用 PG_* 配置连接固定的 main 数据库, 与 set-ids 保持相同的数据库选择规则.
-    pub fn connect_main(&self, non_unicode_port_error: Option<&str>) -> Result<Client> {
-        let host = self.required_env("PG_HOST")?;
-        let user = self.required_env("PG_USER")?;
-        let password = self.required_env("PG_PASSWORD")?;
-        let port = self.optional_port("PG_PORT", non_unicode_port_error)?;
-        connect_postgres(&host, port, &user, &password, "main")
-            .context("连接 PostgreSQL main 失败")
     }
 
     /// 从快照取值, 区分未设置和非 Unicode 值.

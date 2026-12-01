@@ -42,9 +42,9 @@ impl MediaFolders {
     /// 从 JSON 对象解析文件夹标识和根目录映射.
     pub fn parse(json: &str) -> Result<Self> {
         let configured: BTreeMap<String, String> =
-            serde_json::from_str(json).context("MEDIA_FOLDERS 必须是 JSON 对象")?;
+            serde_json::from_str(json).context("FOLDER_IDS 必须是 JSON 对象")?;
         if configured.is_empty() {
-            bail!("MEDIA_FOLDERS 至少需要一个文件夹");
+            bail!("FOLDER_IDS 至少需要一个文件夹");
         }
 
         let folders = configured.into_iter()
@@ -87,7 +87,7 @@ impl MediaFolders {
             .collect::<Vec<_>>();
         matches.sort_by_key(|(folder, relative)| (folder.normalized_root.len(), relative.len()));
         let Some((folder, related_path)) = matches.pop() else {
-            bail!("绝对路径不属于任何 MEDIA_FOLDERS 根目录: {absolute}");
+            bail!("绝对路径不属于任何 FOLDER_IDS 根目录: {absolute}");
         };
         let related_path = validate_related_path(&related_path)?;
         Ok(LogicalPath {
@@ -99,7 +99,7 @@ impl MediaFolders {
     /// 将逻辑路径还原为当前主机上的文件系统路径.
     pub fn to_absolute(&self, logical: &LogicalPath) -> Result<PathBuf> {
         let folder = self.get(&logical.folder_id)
-            .with_context(|| format!("MEDIA_FOLDERS 未配置文件夹 {}", logical.folder_id))?;
+            .with_context(|| format!("FOLDER_IDS 未配置文件夹 {}", logical.folder_id))?;
         let relative = validate_related_path(&logical.related_path)?;
         let path = relative.split('/')
             .fold(folder.root.clone(), |base, segment| base.join(segment));
@@ -116,13 +116,13 @@ impl MediaFolder {
         if id.is_empty() || id.len() > 64
             || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
         {
-            bail!("MEDIA_FOLDERS 文件夹标识必须是 1 到 64 个 ASCII 字母, 数字, 下划线或连字符");
+            bail!("FOLDER_IDS 文件夹标识必须是 1 到 64 个 ASCII 字母, 数字, 下划线或连字符");
         }
         let (normalized_root, windows_style) = normalize_absolute(&root)
-            .with_context(|| format!("MEDIA_FOLDERS 文件夹 {id} 的根目录无效"))?;
+            .with_context(|| format!("FOLDER_IDS 文件夹 {id} 的根目录无效"))?;
         let root_path = host_path(&normalized_root, windows_style);
         if root_path.components().any(|part| part == Component::ParentDir) {
-            bail!("MEDIA_FOLDERS 文件夹 {id} 的根目录不能包含 '..'");
+            bail!("FOLDER_IDS 文件夹 {id} 的根目录不能包含 '..'");
         }
         let normalized_root = if normalized_root == "/" || normalized_root.ends_with(":/") {
             normalized_root

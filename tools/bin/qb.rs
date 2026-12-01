@@ -107,7 +107,7 @@ fn run() -> Result<()> {
     let (config, folders, http) = timed_stage(1, "读取配置并登录", || {
         let env = utils::EnvConfig::load(false)?;
         let config = env.qb()?;
-        let folders = MediaFolders::parse(&env.media_folders_json()?)?;
+        let folders = MediaFolders::parse(&env.folder_ids_json()?)?;
         let http = login(&config.qb_url, &config.qb_username, &config.qb_password)?;
         Ok((config, folders, http))
     })?;

@@ -28,7 +28,13 @@ pub struct CommonArgs {
 }
 
 impl CommonArgs {
+    /// 加载当前目录的环境文件和指定的工具配置文件.
     pub fn load_config(&self) -> anyhow::Result<Config> {
+        match dotenvy::from_path(".env") {
+            Ok(_) => {}
+            Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(anyhow::Error::new(error).context("加载当前目录 .env 失败")),
+        }
         let path = self.config.clone().unwrap_or_else(Config::default_path);
         Config::load_or_default(&path)
     }

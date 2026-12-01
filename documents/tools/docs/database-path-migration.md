@@ -6,10 +6,10 @@ This document describes the path-based PostgreSQL schema and the `path`, `media`
 
 The database stores no local absolute paths. A file address consists of `folder_id` and `related_path`. `folder_id` selects a configured root, and `related_path` is a nonempty relative path that uses `/` separators. Leading or trailing slashes, `\`, empty segments, `.` segments, and `..` segments are invalid.
 
-`MEDIA_FOLDERS` is a JSON object mapping stable IDs to local roots:
+`FOLDER_IDS` is a JSON object mapping stable IDs to local roots:
 
 ```env
-MEDIA_FOLDERS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
+FOLDER_IDS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
 ```
 
 Folder IDs contain 1 to 64 ASCII letters, digits, underscores, or hyphens. Roots must be absolute. Windows drive paths are mapped to `/mnt/<drive>/...` under Linux/WSL.

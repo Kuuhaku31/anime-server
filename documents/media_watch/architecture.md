@@ -17,7 +17,7 @@ Managers are process-level `OnceLock` instances. Constructors receive dependenci
 
 ## Data flow
 
-1. `anime-tool` indexes paths and full SHA-256 identities in PostgreSQL. Anime Server lists complete `path JOIN path_file JOIN media_file` rows for `MEDIA_FOLDER_ID`.
+1. `anime-tool` indexes paths and full SHA-256 identities in PostgreSQL. Anime Server lists complete `path JOIN path_file JOIN media_file` rows for the IDs in `FOLDER_IDS`.
 2. The browser selects a media path and stream preferences. Anime Server confirms the path in PostgreSQL, checks the local file and its size, and probes the media.
 3. The cache manager identifies a cache by SHA-256, actual stream indices, and cache contract version. FFmpeg publishes validated HLS segments under `/cache`.
 4. The browser loads HLS resources using the opaque cache handle. Playback position and stream preferences are saved to the four permitted columns in `media_file`.
