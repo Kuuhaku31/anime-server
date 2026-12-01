@@ -173,7 +173,7 @@ test("one encoding action follows the cache phase without starting playback", ()
   assert.equal(cacheActions(entry("b".repeat(32), "ready", null)).encoding, null);
 });
 
-// 折叠时无操作按钮, 多项可展开, 仅展开详情提供播放和删除.
+// 折叠摘要可直接播放且不改变展开状态, 删除仍需展开详情并确认.
 test("cache rows expand independently and deletion requires confirmation", async (context) => {
   const nodes = dom();
   const store = new CacheStore();
@@ -192,15 +192,25 @@ test("cache rows expand independently and deletion requires confirmation", async
   const container = nodes.get("#caches");
   assert.equal(container.children.length, 2);
   assert.equal(container.children.every((item) => item.tagName === "DETAILS" && !item.open), true);
-  assert.equal(container.findAll((child) => child instanceof Button).length, 0);
+  assert.equal(container.findAll((child) => child instanceof Button).length, 2);
+  const collapsed = row(container, cache.handle_id);
+  assert.equal(collapsed.children[0].contains(action(collapsed, "play")), true);
+  assert.equal(action(collapsed, "encoding"), undefined);
+  assert.equal(action(collapsed, "delete"), undefined);
+  container.emit("click", action(collapsed, "play"));
+  assert.deepEqual(played, [cache.handle_id]);
+  assert.equal(row(container, cache.handle_id).open, false);
 
   container.emit("click", row(container, cache.handle_id).children[0]);
   container.emit("click", row(container, second.handle_id).children[0]);
   assert.equal(row(container, cache.handle_id).open, true);
   assert.equal(row(container, second.handle_id).open, true);
   assert.equal(action(row(container, second.handle_id), "encoding").textContent, "暂停生成");
+  assert.equal(row(container, cache.handle_id).findAll((child) =>
+    child instanceof Button && child.dataset.action === "play").length, 1);
   container.emit("click", action(row(container, cache.handle_id), "play"));
-  assert.deepEqual(played, [cache.handle_id]);
+  assert.deepEqual(played, [cache.handle_id, cache.handle_id]);
+  assert.equal(row(container, cache.handle_id).open, true);
   container.emit("click", action(row(container, cache.handle_id), "delete"));
   assert.equal(nodes.get("#cache-delete-dialog").modalOpen, true);
   assert.equal(nodes.get("#cache-delete-name").textContent, "/media/<video>.mkv");
@@ -239,6 +249,9 @@ test("encoding switches between retry and pause with pending protection", async 
   assert.equal(row(container, cache.handle_id).findAll((child) => child instanceof Button).length, 3);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
+  assert.equal(action(row(container, cache.handle_id), "play").disabled, true);
+  container.emit("click", action(row(container, cache.handle_id), "play"));
+  assert.equal(row(container, cache.handle_id).open, true);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   await new Promise(setImmediate);
   assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "暂停生成");

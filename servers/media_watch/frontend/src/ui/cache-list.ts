@@ -89,12 +89,13 @@ export class CacheList {
   /** 多行独立的展开状态. */
   private expanded = new Set<string>();
 
-  /** 处理行展开和仅在展开详情中出现的操作. */
+  /** 处理摘要播放, 独立展开及详情中的编码和删除操作. */
   private click(event: Event): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const button = target.closest<HTMLButtonElement>("button[data-action]");
     const summary = target.closest<HTMLElement>("summary[data-handle-id]");
-    if (summary && this.container.contains(summary)) {
+    if (!button && summary && this.container.contains(summary)) {
       event.preventDefault();
       const handleId = summary.dataset.handleId;
       if (!handleId) return;
@@ -103,8 +104,9 @@ export class CacheList {
       this.render();
       return;
     }
-    const button = target.closest<HTMLButtonElement>("button[data-action]");
-    if (!button || !this.container.contains(button) || button.disabled) return;
+    if (!button || !this.container.contains(button)) return;
+    event.preventDefault();
+    if (button.disabled) return;
     const handleId = button.dataset.handleId;
     if (!handleId || this.store.pending.has(handleId)) return;
     const entry = this.store.entries.get(handleId);
@@ -163,7 +165,16 @@ export class CacheList {
     if (progress.determinate) bar.value = progress.percent;
     bar.setAttribute("aria-label", `${name.textContent}: ${progress.text}`);
     meter.append(percentage, timing, bar);
-    summary.append(name, identifier, status, resources, meter);
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "file-play primary-button";
+    play.dataset.action = "play";
+    play.dataset.handleId = entry.handle_id;
+    play.textContent = "Play";
+    play.title = `Play ${name.textContent}`;
+    play.setAttribute("aria-label", play.title);
+    play.disabled = this.store.pending.has(entry.handle_id) || !cacheActions(entry).play;
+    summary.append(name, identifier, status, resources, meter, play);
     row.append(summary);
     if (expanded) row.append(this.details(entry, duration));
     return row;
@@ -215,13 +226,13 @@ export class CacheList {
     const actions = document.createElement("div");
     actions.className = "item-actions cache-actions";
     const enabled = cacheActions(entry);
-    for (const action of ["play", "encoding", "delete"] as const) {
+    for (const action of ["encoding", "delete"] as const) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.handleId = entry.handle_id;
       button.dataset.action = action;
       button.textContent = {
-        play: "Play", encoding: enabled.encodingLabel, delete: "Delete cache",
+        encoding: enabled.encodingLabel, delete: "Delete cache",
       }[action];
       button.disabled = this.store.pending.has(entry.handle_id) || !enabled[action];
       actions.append(button);

@@ -1103,12 +1103,16 @@ summary:focus-visible {
 .cache-row > summary {
   min-height: 48px;
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-columns: 14px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 7px 8px;
   padding: 10px;
   cursor: pointer;
   list-style: none;
+}
+/* 缓存摘要复用文件项播放按钮, 只将按钮定位到最右侧一列. */
+.cache-row > summary .file-play {
+  grid-column: 4;
 }
 .cache-row > summary strong,
 .cache-row > summary code {

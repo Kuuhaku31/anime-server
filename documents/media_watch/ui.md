@@ -97,13 +97,17 @@ with the index is reported instead of being silently re-indexed.
 ## 4. Cache controls
 
 Every cache summary shows its source, handle prefix, phase, resource budget, generated time, duration, and progress bar without expanding the row. Completed items use a distinct success color.
+The summary also has a `Play` button styled like the media-row button. It selects
+the cache without expanding or collapsing the row. Playback availability and
+pending-operation protection are unchanged; expanded details retain only the
+encoding and deletion buttons.
 
 The cache area is smaller by default. Its compact header contains `Caches`,
 the count, a short worker/thread summary, and Refresh. Detailed resource counts
 remain in each cache's expanded view and the summary tooltip. `Hide caches` and
 `Show caches` still toggle the area; hiding it also hides its separator.
 
-Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. One encoding-control button shows `暂停生成` while running, including queued jobs, and `Retry / resume` while ready or failed. Pausing waits for process reaping and temporary-file cleanup, releases queue ownership, and keeps published segments playable. The task becomes ready and does not automatically rejoin the background queue. Resume continues the same cache without overwriting its published prefix. Explicitly selecting or resuming playback can also restart a ready cache. Loading, stopping, and completed states disable the encoding button. `Delete cache` requires confirmation and stops its writers before removing the cache.
+Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. One encoding-control button shows `暂停生成` while running, including queued jobs, and `Retry / resume` while ready or failed. Pausing waits for process reaping and temporary-file cleanup, releases queue ownership, and keeps published segments playable. The task becomes ready and does not automatically rejoin the background queue. Resume continues the same cache without overwriting its published prefix. Explicitly selecting or resuming playback can also restart a ready cache. Loading, stopping, and completed states disable the encoding button. `Delete cache` requires confirmation and stops its writers before removing the cache.
 
 Only one cache generation runs at a time and uses the detected available CPU
 parallelism for decoder, encoder, and filter threads. A `running` row with zero
