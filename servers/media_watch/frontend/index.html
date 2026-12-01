@@ -1,5 +1,5 @@
 
-<!-- frontend/index.html -->
+<!-- servers/media_watch/frontend/index.html -->
 <!-- 定义带画面弹幕和设置的播放器, 时间列表及可展开媒体和缓存列表. -->
 <!doctype html>
 <html lang="en" data-theme="dark">
@@ -21,7 +21,7 @@
     </div>
   </header>
   <main>
-    <section class="panel player-panel" tabindex="0" aria-label="Video player">
+    <section id="player-panel" class="panel player-panel" tabindex="0" aria-label="Video player">
       <div class="section-heading">
         <div>
           <span class="eyebrow">Now playing</span>
@@ -103,6 +103,7 @@
         </div>
       </div>
       <div id="meta">Select a video from the library</div>
+      <div id="comments-resizer" class="layout-resizer layout-resizer-horizontal" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize comments area" aria-controls="danmaku-panel" title="Drag to resize comments; use Up and Down keys"></div>
       <!-- 弹幕操作始终使用当前媒体关联的剧集, 列表与视频画面共享数据. -->
       <section id="danmaku-panel" class="danmaku-panel" aria-labelledby="danmaku-title">
         <div class="danmaku-heading">
@@ -126,8 +127,9 @@
         <ol id="danmaku-list" class="danmaku-list" tabindex="0" aria-label="Comments ordered by playback time"></ol>
       </section>
     </section>
-    <aside class="library-sidebar" aria-label="Media and caches">
-    <section class="panel files-panel">
+    <div id="columns-resizer" class="layout-resizer layout-resizer-vertical" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize player and sidebar" aria-controls="player-panel library-sidebar" title="Drag to resize columns; use Left and Right keys"></div>
+    <aside id="library-sidebar" class="library-sidebar" aria-label="Media and caches">
+    <section id="files-panel" class="panel files-panel">
       <div class="section-heading files-heading">
         <div>
           <span class="eyebrow">Sources</span>
@@ -156,19 +158,15 @@
       </label>
       <div id="files" class="files-list" aria-label="Media files"></div>
     </section>
+    <div id="caches-resizer" class="layout-resizer layout-resizer-horizontal" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize files and caches" aria-controls="files-panel cache-panel" title="Drag to resize lists; use Up and Down keys"></div>
     <section id="cache-panel" class="panel cache-panel" aria-label="Cache tasks">
-      <div class="section-heading">
-        <div>
-          <span class="eyebrow">Generated</span>
-          <h2>Cache folders <span id="cache-count" class="count-badge">0</span></h2>
-        </div>
+      <div class="section-heading cache-heading">
+        <h2>Caches <span id="cache-count" class="count-badge">0</span></h2>
         <div class="cache-heading-actions">
-          <label class="cache-size-control">Size <input id="cache-size" type="range" min="20" max="50" step="5" value="30" aria-label="Cache panel size percentage" /></label>
+          <span id="cache-resources" class="cache-summary" title="Worker permits, not CPU usage or browser decoding."></span>
           <button id="cache-refresh" type="button">Refresh</button>
         </div>
       </div>
-      <p id="cache-resources" class="cache-summary"></p>
-      <p class="cache-hint">Worker permits, not CPU usage or browser decoding.</p>
       <div id="cache-error" role="alert"></div>
       <div id="caches" class="cache-list"></div>
     </section>

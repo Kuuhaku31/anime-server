@@ -58,8 +58,9 @@ export class CacheList {
     element("#cache-count").textContent = String(this.store.entries.size);
     element("#cache-error").textContent = this.store.error;
     const total = this.store.resources;
-    element("#cache-resources").textContent =
-      `Workers ${total.encoder_slots} / processes ${total.process_slots} / FFmpeg threads ${total.ffmpeg_threads}`;
+    const resources = element("#cache-resources");
+    resources.textContent = `${total.encoder_slots} worker / ${total.ffmpeg_threads} threads`;
+    resources.title = `${total.process_slots} media processes. Worker permits, not CPU usage or browser decoding.`;
     const entries = [...this.store.entries.values()].sort((left, right) => left.handle_id.localeCompare(right.handle_id));
     const visible = new Set(entries.map((entry) => entry.handle_id));
     this.expanded = new Set([...this.expanded].filter((handleId) => visible.has(handleId)));

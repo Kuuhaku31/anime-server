@@ -1,5 +1,5 @@
 
-/* frontend/style.css */
+/* servers/media_watch/frontend/style.css */
 /* 定义播放器, Canvas 弹幕设置, 移动全屏和紧凑可展开双列表的主题. */
 * {
   box-sizing: border-box;
@@ -122,11 +122,66 @@ button:disabled {
 }
 main {
   height: calc(100dvh - 76px);
+  min-height: 680px;
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(340px, 0.85fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, var(--player-share, 66fr)) 12px minmax(0, var(--sidebar-share, 34fr));
+  gap: 0;
   padding: 18px;
   overflow: hidden;
+}
+/* 分隔条使用独立命中区域, 拖动不触发视频手势或页面文字选中. */
+.layout-resizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+}
+.layout-resizer::before {
+  content: "";
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 160ms ease;
+}
+.layout-resizer:hover::before,
+.layout-resizer:focus-visible::before,
+.layout-resizer.dragging::before {
+  background: var(--accent);
+}
+.layout-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.layout-resizer-vertical {
+  width: 12px;
+  cursor: col-resize;
+}
+.layout-resizer-vertical::before {
+  width: 3px;
+  height: 40px;
+}
+.layout-resizer-horizontal {
+  width: 100%;
+  height: 10px;
+  cursor: row-resize;
+}
+.layout-resizer-horizontal::before {
+  width: 40px;
+  height: 3px;
+}
+.layout-resizer[hidden] {
+  display: none;
+}
+.layout-dragging,
+.layout-dragging * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+.layout-dragging[data-resize-axis="columns"],
+.layout-dragging[data-resize-axis="columns"] * {
+  cursor: col-resize !important;
 }
 .panel {
   min-width: 0;
@@ -425,13 +480,12 @@ main {
   flex-direction: column;
   overflow: hidden;
 }
-/* 弹幕占用左栏有限高度, 只滚动自身, 不挤压视频和右侧两个列表. */
+/* 弹幕高度由分隔条控制, 视频仍保留最小高度且列表只滚动自身. */
 .danmaku-panel {
   display: flex;
   flex-direction: column;
-  flex: 0 1 32%;
-  min-height: 110px;
-  max-height: 320px;
+  flex: 0 0 var(--comments-height, 200px);
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
   border-top: 1px solid var(--border);
@@ -867,6 +921,7 @@ video {
   height: 100dvh;
   max-height: none;
   display: block;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: #000;
@@ -879,7 +934,7 @@ video {
   width: var(--player-viewport-width, 100vw);
   height: var(--player-viewport-height, 100dvh);
 }
-.player-panel:is(:fullscreen, .expanded) :is(.section-heading, #meta, #stop, #restart, .danmaku-panel),
+.player-panel:is(:fullscreen, .expanded) :is(.section-heading, #meta, #stop, #restart, .danmaku-panel, .layout-resizer),
 .player-panel:is(:fullscreen, .expanded) .playback-feedback {
   display: none;
 }
@@ -968,16 +1023,14 @@ summary:focus-visible {
 }
 /* 右侧两个列表分别滚动, 不挤压或隐藏常驻播放器. */
 .library-sidebar {
-  --cache-share: 30%;
-  --cache-mobile-height: 240px;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(210px, 1fr) minmax(180px, var(--cache-share));
-  gap: 18px;
+  grid-template-rows: minmax(0, var(--files-share, 70fr)) 10px minmax(0, var(--cache-share, 30fr));
+  gap: 0;
 }
 .library-sidebar.cache-hidden {
-  grid-template-rows: minmax(210px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .cache-panel[hidden] {
   display: none;
@@ -986,28 +1039,38 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  justify-content: flex-end;
 }
-.cache-size-control {
+.section-heading.cache-heading {
+  min-height: 44px;
+  padding: 8px 12px;
+  gap: 8px;
+}
+.cache-heading h2 {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--muted);
+  flex-shrink: 0;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+}
+.cache-heading .count-badge {
+  min-width: 22px;
+  padding: 2px 6px;
   font-size: 11px;
 }
-.cache-size-control input {
-  width: 70px;
-  accent-color: var(--accent);
-}
-.cache-summary,
-.cache-hint {
-  padding: 8px 14px 0;
-  color: var(--muted);
+.cache-heading button {
+  flex-shrink: 0;
+  padding: 5px 8px;
   font-size: 11px;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
 }
-.cache-hint {
-  padding-block: 4px 8px;
+.cache-summary {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cache-list {
   min-height: 0;
@@ -1177,17 +1240,25 @@ summary:focus-visible {
     height: auto;
     min-height: calc(100vh - 76px);
     grid-template-columns: 1fr;
+    gap: 12px;
     overflow: visible;
   }
+  .layout-resizer-vertical {
+    display: none;
+  }
   .player-panel {
-    position: sticky;
-    top: 94px;
+    position: relative;
     z-index: 5;
     height: auto;
+    padding-top: calc(clamp(140px, 18vh, 240px) + 24px);
   }
-  .danmaku-panel {
-    flex: 0 0 170px;
-    max-height: 28vh;
+  /* 窄屏仅固定视频, 避免拉高弹幕区域后整个播放器遮住文件列表和分隔条. */
+  .video-frame {
+    position: fixed;
+    top: 94px;
+    right: 18px;
+    left: 18px;
+    z-index: 1;
   }
   .video-stage {
     height: clamp(140px, 18vh, 240px);
@@ -1196,14 +1267,8 @@ summary:focus-visible {
   .player-panel.expanded .video-stage {
     height: 100%;
   }
-  .files-panel {
-    min-height: 420px;
-  }
   .library-sidebar {
-    grid-template-rows: 420px max(220px, var(--cache-mobile-height));
-  }
-  .library-sidebar.cache-hidden {
-    grid-template-rows: 420px;
+    height: max(560px, 85dvh);
   }
 }
 @media (max-width: 600px) {
@@ -1218,8 +1283,13 @@ summary:focus-visible {
     padding: 12px;
   }
   .player-panel {
-    top: 88px;
     height: auto;
+    padding-top: calc(clamp(140px, 18vh, 240px) + 16px);
+  }
+  .video-frame {
+    top: 88px;
+    right: 12px;
+    left: 12px;
   }
   .section-heading {
     min-height: 58px;

@@ -98,9 +98,10 @@ with the index is reported instead of being silently re-indexed.
 
 Every cache summary shows its source, handle prefix, phase, resource budget, generated time, duration, and progress bar without expanding the row. Completed items use a distinct success color.
 
-The cache area is smaller by default. `Hide caches` and `Show caches` toggle it,
-and the size slider adjusts its share of the sidebar. Both preferences are stored
-in browser `localStorage` and restored after a page refresh.
+The cache area is smaller by default. Its compact header contains `Caches`,
+the count, a short worker/thread summary, and Refresh. Detailed resource counts
+remain in each cache's expanded view and the summary tooltip. `Hide caches` and
+`Show caches` still toggle the area; hiding it also hides its separator.
 
 Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. One encoding-control button shows `暂停生成` while running, including queued jobs, and `Retry / resume` while ready or failed. Pausing waits for process reaping and temporary-file cleanup, releases queue ownership, and keeps published segments playable. The task becomes ready and does not automatically rejoin the background queue. Resume continues the same cache without overwriting its published prefix. Explicitly selecting or resuming playback can also restart a ready cache. Loading, stopping, and completed states disable the encoding button. `Delete cache` requires confirmation and stops its writers before removing the cache.
 
@@ -112,5 +113,25 @@ A cache without a valid local source remains visible and can be deleted, but it
 cannot be played or retried.
 
 ## Responsive layout
+
+Drag the visible separators between the player and sidebar, video and comments,
+or files and caches to resize those areas directly. The former cache Size slider
+is removed. Each area retains enough space for its main content and controls;
+video height is never dragged below its minimum. Dragging uses pointer capture,
+so moving outside the separator does not lose the gesture. Releasing the pointer,
+cancelling the gesture, or leaving the page saves the current layout.
+
+Separators also support their corresponding arrow keys, moving by two percentage
+points, or ten with Shift. Home and End select the allowed minimum and maximum.
+Sizes and cache visibility are saved in browser `localStorage` and restored
+after refresh. Existing saved cache-size and visibility preferences remain
+compatible. Window changes clamp the applied sizes without discarding the
+preferred proportions.
+
+Below the desktop breakpoint the columns stack automatically and the column
+separator is hidden. Comments and the two library panels remain vertically
+resizable. Only the video frame stays pinned, so a tall comments area cannot
+cover the library or its separator. Fullscreen hides the comments separator
+with the comments area and restores the saved layout on exit.
 
 Long paths, titles, and diagnostics wrap or truncate within their own rows. Each list scrolls independently. On small screens media and cache controls remain usable below the player. The player supports iOS in-page fullscreen so the web Canvas overlay is not lost in native video fullscreen.
