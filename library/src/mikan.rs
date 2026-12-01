@@ -53,6 +53,8 @@ pub struct MikanTorrent {
     pub pub_datetime : Option<DateTime<Utc>>, // 发布时间, 无时区的原始值按 UTC+8 解释
 }
 
+pub type MikanRssFeedSet = HashSet<MikanRssFeed>;
+
 
 /// 请求指定订阅, 校验 HTTP 状态后解析 RSS, 不下载 torrent 文件.
 pub fn mikan_rss_fetch_feed(client: &HttpClient, base: &Url, id: MikanRssId) -> Result<MikanRssFeed> {
@@ -169,7 +171,7 @@ pub fn mikan_rss_fetch_feeds(
     base: &Url,
     ids: &[MikanRssId],
     process_bar: Option<&ProgressBar>,
-) -> Result<HashSet<MikanRssFeed>>
+) -> Result<MikanRssFeedSet>
 {
     let mut feeds = HashSet::with_capacity(ids.len());
     for batch in ids.chunks(MIKAN_RSS_FETCH_CONCURRENCY) {
@@ -191,7 +193,7 @@ pub fn mikan_rss_fetch_feeds(
                 worker.join().map_err(|_| anyhow::anyhow!("蜜柑 RSS 抓取线程异常退出"))
             }).collect();
             results.into_iter().collect::<Result<Vec<_>>>()
-        })?;
+        }).with_context(|| format!("抓取蜜柑 RSS 批次失败"))?;
 
         // 将本批次抓取到的 RSS feed 插入到总集合中
         for r in results {

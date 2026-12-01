@@ -2,13 +2,11 @@
 // tools/bin/mikan.rs
 // 从 public.view_ids 读取蜜柑 RSS ID, 获取订阅内容并更新订阅和种子信息.
 
-use std::thread;
-
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::Parser;
 use reqwest::blocking::Client as HttpClient;
 
-use anime_tool::{kg::utils, mikan::{MIKAN_RSS_FETCH_CONCURRENCY, MikanRssId, mikan_rss_fetch_feeds}};
+use anime_tool::{kg::utils, mikan::{MikanRssId, mikan_rss_fetch_feeds}};
 
 
 /// 无位置参数的同步命令, 支持标准帮助和版本选项.
@@ -64,55 +62,53 @@ fn run() -> Result<()> {
     // 设置进度条
     let progress = utils::progress_bar(ids.len() * 2, utils::SYNC_PROGRESS_TEMPLATE, None)?;
 
-    let mut success = 0usize;
-    let mut failed = 0usize;
-    let mut item_count = 0usize;
-    for (index, batch) in ids.chunks(MIKAN_RSS_FETCH_CONCURRENCY).enumerate() {
-        progress.set_message(format!("并发获取蜜柑 RSS, 本批 {} 个订阅", batch.len()));
-        let feeds = match mikan_rss_fetch_feeds(&client, &config.rss_base, batch, Some(&progress)) {
-            Ok(feeds) => feeds,
-            Err(error) => {
-                progress.abandon_with_message("蜜柑 RSS 抓取失败");
-                return Err(error);
-            }
+    // 批量获取种子
+    let feeds = mikan_rss_fetch_feeds(&client, &config.rss_base, &ids, Some(&progress))
+    .context("抓取蜜柑 RSS 失败")?;
+    let len = feeds.len();
+
+    // 写入数据库
+    let mut rss_affected = 0u64;
+    let mut tor_affected = 0u64;
+    for feed in feeds {
+
+        let id = match i32::try_from(feed.id) {
+            Ok(id) => id,
+            Err(e) => {
+                eprintln!("mikan_rss_id 超出 PostgreSQL integer 范围: {e}");
+                continue;
+            },
         };
-        // 抓取失败的订阅不在返回集合中, 补齐失败计数和写入阶段进度.
-        let skipped = batch.len() - feeds.len();
-        failed += skipped;
-        progress.inc(skipped as u64);
-        for feed in feeds {
-            let id = feed.id;
-            let result = (|| -> Result<usize> {
-                progress.set_message(format!("写入蜜柑 RSS {id}, {} 个种子", feed.torrents.len()));
-                let id = i32::try_from(id).context("mikan_rss_id 超出 PostgreSQL integer 范围")?;
-                let mut tx = db.transaction().context("开始订阅事务失败")?;
-                tx.execute(&rss_stmt, &[&id, &feed.title]).context("更新 mikan_rss 失败")?;
-                for torrent in &feed.torrents {
-                    tx.execute(&torrent_stmt, &[
-                        &torrent.hash_v1.as_slice(), &id, &torrent.file_byte_count,
-                        &torrent.title, &torrent.description, &torrent.pub_datetime,
-                    ]).context("更新 mikan_torrent 失败")?;
-                }
-                tx.commit().context("提交订阅事务失败")?;
-                Ok(feed.torrents.len())
-            })();
-            match result {
-                Ok(count) => { success += 1; item_count += count; }
-                Err(error) => {
-                    progress.suspend(|| eprintln!("RSS {id} 同步失败: {error:#}"));
-                    failed += 1;
-                }
-            }
-            progress.inc(1);
+
+        let mut tx = match db.transaction() {
+            Ok(tx) => tx,
+            Err(e) => { eprintln!("开始更新事务失败: {e}"); continue }
+        };
+        rss_affected += match tx.execute(&rss_stmt, &[&id, &feed.title]) {
+            Ok(affected) => affected,
+            Err(e) => { eprintln!("更新 mikan_rss 失败: {e}"); continue }
+        };
+        for torrent in &feed.torrents {
+            tor_affected += match tx.execute(&torrent_stmt,
+            &[
+                &torrent.hash_v1.as_slice(),
+                &id,
+                &torrent.file_byte_count,
+                &torrent.title,
+                &torrent.description,
+                &torrent.pub_datetime,
+            ]) {
+                Ok(affected) => affected,
+                Err(e) => { eprintln!("更新 mikan_torrent 失败: {e}"); continue; }
+            };
         }
-        if (index + 1) * MIKAN_RSS_FETCH_CONCURRENCY < ids.len() && !config.delay.is_zero() {
-            progress.set_message("等待下一次请求");
-            thread::sleep(config.delay);
+        match tx.commit() {
+            Ok(_) => (),
+            Err(e) => { eprintln!("提交事务失败: {e}"); continue }
         }
     }
 
     progress.finish_with_message("蜜柑 RSS 处理完成");
-    println!("成功订阅: {success}, 失败订阅: {failed}, 写入种子条目: {item_count}");
-    if failed > 0 { bail!("{failed} 个订阅同步失败, 其他成功订阅已提交"); }
+    println!("成功订阅: {len}, 插入更新 RSS 条目: {rss_affected}, 插入更新种子条目: {tor_affected}");
     Ok(())
 }
