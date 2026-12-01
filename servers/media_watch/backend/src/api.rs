@@ -148,6 +148,7 @@ pub(crate) fn router() -> Router {
     .route("/api/media/configs", put(save_media_configs))
 
     .route("/api/danmaku/{episode_id}", get(load_danmaku))
+    .route("/api/danmaku/{episode_id}/refresh", post(refresh_danmaku))
 
     .route("/api/cache", get(list_cache).post(build_cache))
     .route("/api/cache/{handle_id}", get(cache_detail).delete(delete_cache))
@@ -283,6 +284,15 @@ fn episode_update_error(error: sqlx::Error) -> ApiError {
 
 /// 在线程池中调用共享 Dandanplay 客户端并解析唯一精确匹配.
 fn identify_with_ddp(source: crate::db::IdentificationSource) -> anyhow::Result<Option<i64>> {
+    use anyhow::Context;
+    let client = ddp_client()?;
+    let md5 = source.prefix_md5.context("media prefix MD5 is missing")?;
+    let response = client.match_hash_only(&source.file_name, &md5, source.file_size)?;
+    anime_tool::kg::utils::parse_ddp_exact_match(&response)
+}
+
+/// 从共享环境配置创建在线识别和弹幕同步使用的签名客户端.
+fn ddp_client() -> anyhow::Result<anime_tool::kg::utils::DdpApiClient> {
     use anyhow::{ensure, Context};
     let appid = std::env::var("ANIME_TOOL_APPID").context("ANIME_TOOL_APPID is required")?;
     let secret = std::env::var("ANIME_TOOL_APPSECRET").context("ANIME_TOOL_APPSECRET is required")?;
@@ -298,12 +308,9 @@ fn identify_with_ddp(source: crate::db::IdentificationSource) -> anyhow::Result<
         Err(error) => return Err(error.into()),
     };
     ensure!(timeout > 0, "REQUEST_TIMEOUT must be positive");
-    let client = anime_tool::kg::utils::DdpApiClient::new(
+    anime_tool::kg::utils::DdpApiClient::new(
         appid, secret, std::time::Duration::from_secs(timeout), &base,
-    )?;
-    let md5 = source.prefix_md5.context("media prefix MD5 is missing")?;
-    let response = client.match_hash_only(&source.file_name, &md5, source.file_size)?;
-    anime_tool::kg::utils::parse_ddp_exact_match(&response)
+    )
 }
 
 /// 按数据库内容 ID 探测一个仍存在的媒体副本.
@@ -357,6 +364,29 @@ async fn load_danmaku(Path(episode_id): Path<i64>) -> Result<LoadDanmakuResponse
     services::database().danmaku(episode_id).await
         .map(Json)
         .map_err(ApiError::internal)
+}
+
+/// 获取已授权剧集的完整弹幕, 事务写入后重新查询数据库返回.
+async fn refresh_danmaku(Path(episode_id): Path<i64>) -> Result<LoadDanmakuResponse, ApiError> {
+    if episode_id <= 0 || episode_id > 9_007_199_254_740_991 {
+        return Err(ApiError::bad("episode_id must be a positive safe integer"));
+    }
+    if !services::database().has_episode(episode_id).await.map_err(ApiError::internal)? {
+        return Err(ApiError::missing("episode is not associated with an authorized media file"));
+    }
+    let config = services::config().postgres.clone();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let client = ddp_client()?;
+        let mut db = anime_tool::kg::utils::connect_postgres(
+            &config.host, Some(config.port), &config.username, &config.password, &config.database,
+        )?;
+        anime_tool::kg::ddp_danmaku::sync_episode(&client, &mut db, episode_id)?;
+        Ok(())
+    }).await.map_err(ApiError::internal)?.map_err(|error| {
+        tracing::warn!(error = %error, "Dandanplay danmaku synchronization failed");
+        ApiError::media("Dandanplay danmaku synchronization failed; check server configuration and logs")
+    })?;
+    services::database().danmaku(episode_id).await.map(Json).map_err(ApiError::internal)
 }
 
 

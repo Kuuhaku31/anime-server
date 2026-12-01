@@ -77,9 +77,14 @@ export function getMediaMetadata(fileId: string, signal?: AbortSignal): Promise<
   return request(`/api/media/${encodeURIComponent(fileId)}/metadata`, { signal });
 }
 
-/** 按用户输入的剧集 ID 从 PostgreSQL 加载弹幕数组. */
+/** 按当前媒体关联的剧集 ID 从 PostgreSQL 加载弹幕数组. */
 export function loadDanmaku(episodeId: number, signal?: AbortSignal): Promise<DanmakuComment[]> {
   return request(`/api/danmaku/${encodeURIComponent(String(episodeId))}`, { signal });
+}
+
+/** 从 Dandanplay 获取弹幕并保存到数据库, 返回重新查询的结果. */
+export function refreshDanmaku(episodeId: number, signal?: AbortSignal): Promise<DanmakuComment[]> {
+  return request(`/api/danmaku/${encodeURIComponent(String(episodeId))}/refresh`, { method: "POST", signal });
 }
 
 /** 按路径保存完整播放配置, 卸载时允许使用 keepalive. */

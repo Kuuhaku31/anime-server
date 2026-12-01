@@ -12,10 +12,32 @@ The Canvas overlay follows the media timeline and remains visible in supported f
 
 ## 2. Danmaku controls
 
-The danmaku episode ID field accepts a user-entered positive integer. When a media file is selected, the field is initialized from its indexed episode ID. Editing this danmaku field only affects the current browser session; use the media row editor to persist an association.
+The danmaku console includes a `ddp_epi_id` editor with `保存` and `文件识别`
+for the current playing file. Saving a positive integer writes the association
+to PostgreSQL; leaving the field empty clears it. Enter submits the editor.
+Invalid values are rejected without a request. Identification calls the existing
+DDP hash-matching endpoint and preserves the association when no exact match is
+found. Both operations refresh the media list, including titles and same-content
+copies. Changing the saved association reloads database comments for the list
+and Canvas without restarting playback. These controls are disabled when no
+indexed playing file is selected or an operation is pending. Late operation
+feedback cannot replace another file's editor or comments after switching media.
 
-Selecting media automatically loads its associated episode comments.
-`Load comments` and `Refresh comments` both query the shared PostgreSQL danmaku table. Refresh performs a new query. The loaded array feeds the Canvas overlay and ordered comment list. Changing the ID or selected media cancels an old request and clears comments. The list shows content, time, mode, color, sender, and comment ID.
+The two comment-fetching buttons remain separate:
+
+- `刷新数据库` re-reads the associated episode's saved comments from PostgreSQL without calling Dandanplay.
+- `从 DDP 获取并保存` requests the complete episode comments from Dandanplay, saves them in a database transaction, and refreshes the list and Canvas from the database.
+
+Both buttons use the current playing media's indexed episode ID and are disabled
+when no episode is associated or a request is pending. Both the console editor
+and media row editor persist associations. Selecting media automatically loads its associated
+comments from the database without calling Dandanplay.
+The loaded array feeds the Canvas overlay and ordered comment list. Changing
+the association or selected media cancels the old browser request and clears
+comments; late responses cannot replace the new media's list. Cancelling a
+browser request does not undo a server-side database transaction. A failed
+refresh preserves the previous list and displays a local error. The list shows
+content, time, mode, color, sender, and comment ID.
 
 The user can change Canvas visibility, font size, outline width, opacity, scrolling display area, and time offset. `Apply` changes the current page. `Save in browser` stores validated settings in `localStorage`. If browser storage is missing or invalid, the page uses environment defaults returned by `GET /api/config`.
 

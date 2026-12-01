@@ -103,23 +103,25 @@
         </div>
       </div>
       <div id="meta">Select a video from the library</div>
-      <!-- 弹幕列表独立于视频画面, 只有显式加载或刷新才请求后端. -->
+      <!-- 弹幕操作始终使用当前媒体关联的剧集, 列表与视频画面共享数据. -->
       <section id="danmaku-panel" class="danmaku-panel" aria-labelledby="danmaku-title">
         <div class="danmaku-heading">
           <div>
             <h2 id="danmaku-title">Comments</h2>
             <p id="danmaku-episode">Database episode ID: Not associated</p>
           </div>
-          <label class="danmaku-episode-input">
-            <span>Episode ID</span>
-            <input id="danmaku-episode-input" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter episode ID" />
-          </label>
+          <form id="danmaku-association" class="danmaku-association">
+            <label for="danmaku-episode-input">ddp_epi_id</label>
+            <input id="danmaku-episode-input" type="text" inputmode="numeric" autocomplete="off" placeholder="留空清除关联" aria-label="当前播放文件的 ddp_epi_id" disabled />
+            <button id="danmaku-save-episode" type="submit" disabled>保存</button>
+            <button id="danmaku-identify" type="button" disabled>文件识别</button>
+          </form>
           <div class="danmaku-actions">
-            <button id="danmaku-load" type="button" disabled>Load comments</button>
-            <button id="danmaku-refresh" type="button" disabled>Refresh comments</button>
+            <button id="danmaku-load" type="button" disabled>刷新数据库</button>
+            <button id="danmaku-refresh" class="primary-button" type="button" disabled>从 DDP 获取并保存</button>
           </div>
         </div>
-        <p id="danmaku-status" class="danmaku-status" role="status">Select a media file or enter an episode ID.</p>
+        <p id="danmaku-status" class="danmaku-status" role="status">Select media with an associated episode.</p>
         <p id="danmaku-error" class="danmaku-error" role="alert"></p>
         <ol id="danmaku-list" class="danmaku-list" tabindex="0" aria-label="Comments ordered by playback time"></ol>
       </section>

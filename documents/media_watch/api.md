@@ -106,9 +106,27 @@ The update does not modify episode associations or indexing fields. Invalid nume
 
 ### `GET /api/danmaku/{episode_id}`
 
-Reads comments from `public.dandanplay_danmaku` for a positive episode ID and returns a JSON array ordered by appearance time and comment ID. Empty results return `[]`. Both Load and Refresh in the browser issue this query; Refresh does not call an upstream service or read a file cache.
+Reads comments from `public.dandanplay_danmaku` for a positive episode ID and returns a JSON array ordered by appearance time and comment ID. Empty results return `[]`. Automatic media selection and `刷新数据库` use this read-only query without calling Dandanplay or reading a file cache.
 
 Each item has `time`, `mode`, `color`, `sender`, `comment_id`, and `content`. `comment_id` is text to preserve large IDs.
+
+### `POST /api/danmaku/{episode_id}/refresh`
+
+No request body. Requires a positive JavaScript-safe episode ID associated with
+an indexed media file in the configured `MEDIA_FOLDER_ID`; an invalid ID returns
+`400`, and a missing authorized association returns `404`.
+Uses `ANIME_TOOL_APPID`, `ANIME_TOOL_APPSECRET`, `DANDANPLAY_API_BASE`, and
+`REQUEST_TIMEOUT` to fetch the complete episode comments with `from=0`,
+`withRelated=true`, and `chConvert=0`. The shared library validates the entire
+response before upserting `(ddp_epi_id, cid)` in a single transaction. Comments
+absent from the response are retained. Empty successful responses preserve
+existing rows.
+
+On success, queries PostgreSQL again and returns the same array format as GET.
+Configuration, upstream, parsing, or write failures return `422` and are logged;
+failed writes roll back, leaving previous comments intact. A post-commit read
+failure returns `500` even though the transaction was saved. Aborting the
+browser request does not guarantee cancellation of server-side synchronization.
 
 ## HLS cache
 
@@ -155,13 +173,14 @@ Returns `{"status":"ok"}` when the HTTP server is available.
 
 ## Removed routes
 
-There are no server-side danmaku-settings, upstream danmaku, or cache-stop routes.
-The index endpoints only scan and hash media paths; metadata and danmaku
-ingestion remain `anime-tool` operations.
+There are no server-side danmaku-settings or cache-stop routes.
+The index endpoints only scan and hash media paths; anime metadata ingestion
+remains an `anime-tool` operation. Online danmaku ingestion uses the explicit
+POST refresh endpoint, never a GET.
 
 ## Access control
 
 The API has no built-in authentication. Protect the whole site and especially
-the media indexing and episode-write endpoints with a trusted reverse proxy and access control. These
-endpoints read every file under selected media mounts and modify PostgreSQL index
-tables.
+the media indexing, episode-write, and danmaku-refresh endpoints with a trusted
+reverse proxy and access control. These endpoints can read media files, use
+server-side Dandanplay credentials, and modify PostgreSQL tables.

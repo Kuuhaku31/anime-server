@@ -19,6 +19,17 @@ export function fileName(file: MediaEntry): string {
   return file.path.split("/").at(-1) ?? file.path;
 }
 
+/** 解析剧集关联编辑值, 空白清除关联, 非正整数或不安全整数明确报错. */
+export function parseEpisodeId(value: string): number | null {
+  const text = value.trim();
+  if (text === "") return null;
+  const episodeId = Number(text);
+  if (!/^[0-9]+$/.test(text) || !Number.isSafeInteger(episodeId) || episodeId <= 0) {
+    throw new Error("Episode ID must be a positive integer or empty.");
+  }
+  return episodeId;
+}
+
 /** 按列表字段排序, 未加载 metadata 的条目保持路径稳定顺序. */
 export function sortFiles(
   files: MediaEntry[], order: SortOrder, metadata: ReadonlyMap<string, MediaInfo> = new Map(),
@@ -141,9 +152,9 @@ export class Library extends EventTarget {
     return file ? this.metadata.get(file.file_id) ?? null : null;
   }
 
-  /** 返回当前路径已保存的剧集 ID, 未登记路径不推测关联. */
-  episodeId(path: string | null): number | null {
-    return this.files.find((file) => file.path === path)?.episode_id ?? null;
+  /** 返回当前路径的已索引媒体, 未登记路径不推测内容身份或关联. */
+  entry(path: string | null): MediaEntry | null {
+    return this.files.find((file) => file.path === path) ?? null;
   }
 
   /** 为缓存摘要加载源时长, 与媒体展开共享在途请求和失败记录. */
@@ -252,10 +263,11 @@ export class Library extends EventTarget {
   /** 校验并保存剧集 ID, 空值表示清除关联. */
   private async saveEpisode(file: MediaEntry): Promise<void> {
     if (this.episodePending.has(file.file_id)) return;
-    const value = (this.episodeDrafts.get(file.file_id) ?? String(file.episode_id ?? "")).trim();
-    const episodeId = value === "" ? null : Number(value);
-    if (episodeId !== null && (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(episodeId) || episodeId <= 0)) {
-      this.episodeMessages.set(file.file_id, "Episode ID must be a positive integer or empty.");
+    let episodeId: number | null;
+    try {
+      episodeId = parseEpisodeId(this.episodeDrafts.get(file.file_id) ?? String(file.episode_id ?? ""));
+    } catch (error) {
+      this.episodeMessages.set(file.file_id, error instanceof Error ? error.message : String(error));
       this.render();
       return;
     }

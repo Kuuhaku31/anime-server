@@ -451,24 +451,6 @@ main {
 .danmaku-heading > div {
   min-width: 0;
 }
-.danmaku-episode-input {
-  display: grid;
-  flex: 1 1 180px;
-  min-width: 120px;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.danmaku-episode-input input {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 8px;
-  color: var(--foreground);
-  background: var(--button);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-}
 .files-heading-actions {
   display: flex;
   align-items: center;
@@ -489,11 +471,30 @@ main {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.danmaku-association,
 .danmaku-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
+.danmaku-association {
+  margin: 0;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.danmaku-association input {
+  width: 140px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--foreground);
+  background: var(--button);
+  font: inherit;
+}
+.danmaku-association button,
 .danmaku-actions button {
   padding: 6px 9px;
   font-size: 11px;

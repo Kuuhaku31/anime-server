@@ -81,19 +81,19 @@ PostgREST 内部端口固定为 `3000`, Compose 设置的 `PGRST_SERVER_PORT`
 | `QB_USERNAME`          | -                                 | `qb` 必填的用户名.                                                         |
 | `QB_PASSWORD`          | -                                 | `qb` 必填的密码.                                                           |
 | `ANIME_TOOL_CACHE_DIR` | -                                 | Dandanplay 缓存工具和 `render-ass` 使用的缓存目录路径.                     |
-| `ANIME_TOOL_APPID`     | -                                 | Dandanplay API AppID, media_watch 在线识别必填.                            |
-| `ANIME_TOOL_APPSECRET` | -                                 | Dandanplay API AppSecret, media_watch 在线识别必填.                         |
+| `ANIME_TOOL_APPID`     | -                                 | Dandanplay API AppID, media_watch 在线识别和弹幕同步必填.                  |
+| `ANIME_TOOL_APPSECRET` | -                                 | Dandanplay API AppSecret, media_watch 在线识别和弹幕同步必填.               |
 | `BANGUMI_API_BASE`     | `https://api.bgm.tv`              | `bgm` 使用的 HTTP 或 HTTPS API 基础 URL.                                   |
-| `DANDANPLAY_API_BASE`  | `https://api.dandanplay.net`      | 数据库同步工具和 media_watch 识别使用的 HTTP 或 HTTPS API 基础 URL.        |
+| `DANDANPLAY_API_BASE`  | `https://api.dandanplay.net`      | 数据库同步工具和 media_watch 在线识别及弹幕同步使用的 HTTP 或 HTTPS API 基础 URL. |
 | `MIKAN_RSS_BASE`       | `https://mikanani.me/RSS/Bangumi` | `mikan` 使用的 HTTP 或 HTTPS RSS URL.                                      |
-| `REQUEST_TIMEOUT`      | `15`                              | 正整数秒, 同步工具和 media_watch 识别的单次 HTTP 请求超时.                 |
+| `REQUEST_TIMEOUT`      | `15`                              | 正整数秒, 同步工具和 media_watch 在线识别及弹幕同步的单次 HTTP 请求超时.    |
 | `REQUEST_DELAY`        | `0.2`                             | 有限的非负秒数, 同步工具相邻请求间隔.                                      |
 | `XDG_CONFIG_HOME`      | 系统配置目录                      | 配置根目录路径, Dandanplay 工具从其下的 `anime-tool/config.json` 读取配置. |
 
 Dandanplay 的命令行选项优先于环境变量, 环境变量优先于 JSON 配置文件.
 缓存命令使用固定的 Dandanplay API 地址, 不读取 `DANDANPLAY_API_BASE`.
 media_watch 不读取工具的 JSON 配置文件; 缺少凭据时服务仍可启动,
-但识别操作会失败并提示检查服务端配置.
+但识别和在线弹幕同步操作会失败并提示检查服务端配置. 数据库弹幕读取不需要凭据.
 `bgm-pkg` 的 API 地址和请求时间由命令行选项配置, 不使用上述同步变量.
 
 ## kg-play 和前端开发

@@ -9,7 +9,7 @@ Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_P
 | `public.media_file` | SHA-256 identity, file size, `ddp_epi_id`, playback position, and stream preferences |
 | `public.path_file` | Join from `(folder_id, related_path)` to `file_sha256` |
 | `public.path` | Indexed path and size within a folder |
-| `public.dandanplay_danmaku` | Read-only danmaku records indexed by episode ID |
+| `public.dandanplay_danmaku` | Read and explicitly synchronize danmaku records indexed by episode ID |
 | `public.dandanplay_episode`, `public.dandanplay_anime` | Read-only episode number, episode title, and season title |
 
 `media_file.file_sha256` is a 32-byte SHA-256 value. The API represents it as 64 lowercase hexadecimal characters. The media index task reads and upserts `pre16mib_md5`, `file_size`, and `file_sha256`. `offset` is not read or modified. `NULL` and `-1` are returned as no episode association. Episode updates are shared by all paths with the same SHA-256.
@@ -29,6 +29,7 @@ Media paths are returned as `/media/<related_path>` and mapped to the configured
 | Save playback position and stream choices | `UPDATE` | `PUT /api/media/configs` |
 | Set or identify an episode association | `SELECT`, `UPDATE` | `PUT /api/media/{file_id}/episode`, `POST /api/media/{file_id}/identify` |
 | Read ordered comments for an episode | `SELECT` | `GET /api/danmaku/{episode_id}` |
+| Validate folder association, synchronize comments, and read saved results | `SELECT`, `INSERT`, `UPDATE` | `POST /api/danmaku/{episode_id}/refresh` |
 | Synchronize scanned paths and remove stale paths | `INSERT`, `UPDATE`, `DELETE` | `POST /api/media/index-task` |
 | Upsert path and media content hashes | `INSERT`, `UPDATE` | `POST /api/media/index-task` |
 
@@ -68,7 +69,18 @@ are written in a separate transaction after per-file processing; a cancelled or
 failed transaction is rolled back. Individual media read or validation failures
 are isolated, while successful records are still committed.
 
-Danmaku reads select `appear_time`, `mode`, `color`, `user_id`, `cid`, and `content`, filter rows without an appearance time, and order by `(appear_time, cid)`. The response maps nullable text fields to empty strings and returns an array directly. Refresh means querying the database again; no local JSON cache or upstream DandanPlay request is involved.
+Danmaku reads select `appear_time`, `mode`, `color`, `user_id`, `cid`, and `content`, filter rows without an appearance time, and order by `(appear_time, cid)`. The response maps nullable text fields to empty strings and returns an array directly. The database-refresh GET only queries PostgreSQL again; no local JSON cache or upstream Dandanplay request is involved.
+
+The separate POST refresh operation requires an episode associated with media in
+the configured folder. A blocking worker uses the same library as
+`ddp-danmaku-db` to fetch and fully parse the response, then upsert
+`ddp_epi_id`, `cid`, `appear_time`, `mode`, `color`, `user_id`, `content`,
+`raw_p`, and `update_at` in a transaction. The conflict key is
+`(ddp_epi_id, cid)`; an existing row updates its parsed fields, raw parameters,
+content, and timestamp. Rows absent from the response are not deleted.
+The runtime account needs `INSERT` and `UPDATE` for those writes in addition to
+the existing read access. Successful commits are re-read through the regular
+database query so both UI views display saved data, not an unsaved API response.
 
 Episode updates modify only `ddp_epi_id` and require an authorized indexed
 path. Online identification verifies the requested path still points to the
@@ -81,7 +93,7 @@ the previous association remains unchanged.
 
 ## Prohibited operations
 
-Anime Server must not issue `TRUNCATE`, DDL, grants, schema migrations, `COPY`, or maintenance commands. It must not update danmaku or unrelated index columns, and it must not repair orphan rows. The index task is limited to the explicit path and hash upserts above; `anime-tool` remains responsible for metadata and danmaku ingestion.
+Anime Server must not issue `TRUNCATE`, DDL, grants, schema migrations, `COPY`, or maintenance commands. It must not update unrelated index columns or repair orphan rows. The index task is limited to the explicit path and hash upserts above; danmaku writes are restricted to the explicit refresh endpoint. `anime-tool` remains responsible for anime metadata ingestion.
 
 Runtime permissions and shared-account risks are covered in the
 [service deployment guide](../service-deployment.md#数据库权限和迁移).

@@ -1,6 +1,6 @@
 # Architecture
 
-Anime Server is a PostgreSQL-backed HLS playback service. It offers explicit media indexing, manual episode association, and Dandanplay hash identification. Metadata and danmaku ingestion remain `anime-tool` operations.
+Anime Server is a PostgreSQL-backed HLS playback service. It offers explicit media indexing, manual episode association, Dandanplay hash identification, and explicit online danmaku synchronization. Anime metadata ingestion remains an `anime-tool` operation.
 
 ## Runtime components
 
@@ -23,12 +23,13 @@ Managers are process-level `OnceLock` instances. Constructors receive dependenci
 3. The browser selects a media path and stream preferences. Anime Server confirms the path in PostgreSQL, checks the local file and its size, and probes the media.
 4. The cache manager identifies a cache by SHA-256, actual stream indices, and cache contract version. FFmpeg publishes validated HLS segments under `/cache`.
 5. The browser loads HLS resources using the opaque cache handle. Playback position and stream preferences are saved to the four permitted columns in `media_file`.
-6. The user enters an episode ID in the danmaku area. Anime Server reads ordered comments from `dandanplay_danmaku`; the same browser result feeds the Canvas overlay and time-synchronized list.
+6. Media selection loads its associated episode comments from `dandanplay_danmaku`. The console can edit or identify the playing file's episode association through the existing media endpoints, then refresh the library and associated comments. Separate database-refresh and DDP-fetch-and-save buttons retrieve comments. The latter runs the shared `ddp_danmaku::sync_episode` implementation on a blocking worker, commits validated comments, then re-reads the saved array. The same browser result feeds the Canvas overlay and time-synchronized list.
 
 ## Ownership boundaries
 
 - `anime-tool-library` owns the shared implementation for path scanning, path synchronization, and media hash calculation. The `path` and `media` CLI commands and Anime Server's index task use the same library logic.
-- Anime Server's index task updates only its configured folder paths and their media hashes. `anime-tool` remains responsible for anime metadata and danmaku synchronization.
+- Anime Server's index task updates only its configured folder paths and their media hashes. `anime-tool` remains responsible for anime metadata synchronization.
+- `anime-tool-library` owns the shared danmaku parsing and transactional upsert implementation. Both `ddp-danmaku-db` and the explicit online refresh endpoint use it. The HTTP handler validates the episode's media association in the configured folder before requesting Dandanplay.
 - Explicit playback and episode operations update only `watch_position`, the three stream-index columns, and `ddp_epi_id`.
 - User danmaku display preferences are stored in browser `localStorage`. Server defaults come from environment variables.
 - The Docker named volume `anime-server-cache` owns persistent HLS cache files. `/media` is the only host directory bind mount.

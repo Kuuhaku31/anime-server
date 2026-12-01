@@ -338,6 +338,20 @@ impl DatabaseManager {
         }
     }
 
+    /// 验证剧集仍被当前挂载目录中的媒体关联, 限制在线同步范围.
+    pub(crate) async fn has_episode(&self, episode_id: i64) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM public.media_file mf \
+             JOIN public.path_file pf ON pf.file_sha256 = mf.file_sha256 \
+             JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
+             WHERE mf.ddp_epi_id = $1 AND p.folder_id = $2)",
+        )
+        .bind(episode_id)
+        .bind(&self.folder_id)
+        .fetch_one(&self.pool)
+        .await
+    }
+
     /// 按 episode ID 读取可渲染弹幕并稳定按出现时间和 cid 排序.
     pub(crate) async fn danmaku(
         &self,

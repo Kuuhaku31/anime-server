@@ -24,7 +24,7 @@ library.addEventListener("play", (event) => {
   if (event instanceof CustomEvent) controller.open(event.detail);
 });
 const cacheList = new CacheList(caches, (handleId) => controller.openCached(handleId), library);
-const danmaku = new DanmakuPanel();
+const danmaku = new DanmakuPanel(() => library.load());
 const settings = new DanmakuSettingsPanel();
 const mediaIndex = new MediaIndexPanel(() => library.load(), (error) => controller.fail(error));
 new SidebarLayout((error) => controller.fail(error));
@@ -46,7 +46,7 @@ library.addEventListener("change", syncDanmaku);
 function syncDanmaku(): void {
   const path = controller.file ? fileAddress(controller.file) : null;
   overlay.sync(!!controller.file && !!controller.handleId && !controller.pending);
-  danmaku.sync(path, library.episodeId(path), controller.position + (settings.value?.time_offset_seconds ?? 0));
+  danmaku.sync(library.entry(path), controller.position + (settings.value?.time_offset_seconds ?? 0));
 }
 
 /** 读取弹幕设置, 再加载路径型媒体列表. */
