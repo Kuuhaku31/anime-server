@@ -2,7 +2,7 @@
 // servers/media_watch/frontend/src/ui/library.ts
 // 展示 PostgreSQL 媒体索引, 编辑剧集关联并按需探测元数据.
 
-import { getMediaMetadata, identifyMedia, listMedia, setMediaEpisode } from "../api/anime-server.ts";
+import { getMediaMetadata, identifyMedia, listMedia, refreshMediaAnime, setMediaEpisode } from "../api/anime-server.ts";
 import type {
   MediaEntry, MediaInfo, PlaybackMedia, PlaybackQuery, StreamInfo, StreamSelection,
 } from "../state/player-state.ts";
@@ -114,10 +114,6 @@ export class Library extends EventTarget {
       catch (error) { this.fail(error); }
       finally { refresh.disabled = false; }
     };
-    element<HTMLButtonElement>("#cache-add").onclick = () => {
-      const file = this.files.find((entry) => entry.path === this.sourcePath);
-      if (file) void this.createCache(file);
-    };
   }
 
   /** 获取轻量路径列表, 保留现存路径的展开和已加载 metadata. */
@@ -131,7 +127,6 @@ export class Library extends EventTarget {
     this.metadata = new Map([...this.metadata].filter(([fileId]) => fileIds.has(fileId)));
     this.metadataErrors = new Map([...this.metadataErrors].filter(([fileId]) => fileIds.has(fileId)));
     this.loading = new Map([...this.loading].filter(([fileId]) => fileIds.has(fileId)));
-    if (!paths.has(this.sourcePath ?? "")) this.sourcePath = null;
     for (const file of this.files) {
       const info = this.metadata.get(file.file_id);
       if (info && !validSelection(info, this.selections.get(file.path))) {
@@ -192,8 +187,6 @@ export class Library extends EventTarget {
   private fail: (error: unknown) => void;
   /** 当前高亮的播放源路径. */
   private active: string | null = null;
-  /** 用户选择并准备提交缓存的媒体源路径. */
-  private sourcePath: string | null = null;
   /** 多行独立的展开状态. */
   private expanded = new Set<string>();
   /** 每条路径当前编辑的流选择. */
@@ -204,7 +197,7 @@ export class Library extends EventTarget {
   private errors = new Map<string, string>();
   /** 同内容媒体共享的剧集 ID 输入草稿. */
   private episodeDrafts = new Map<string, string>();
-  /** 正在更新或识别的媒体内容标识. */
+  /** 正在更新关联, 识别或刷新番剧信息的媒体内容标识. */
   private episodePending = new Set<string>();
   /** 同内容媒体共享的剧集操作提示. */
   private episodeMessages = new Map<string, string>();
@@ -242,14 +235,11 @@ export class Library extends EventTarget {
     if (!path || button.disabled) return;
     const file = this.files.find((item) => item.path === path);
     if (!file) return;
-    if (button.dataset.action === "select-source") {
-      this.sourcePath = path;
-      this.render();
-      this.dispatchEvent(new Event("change"));
-    }
+    if (button.dataset.action === "add-cache") void this.createCache(file);
     else if (button.dataset.action === "metadata") void this.loadMetadata(file, true);
     else if (button.dataset.action === "save-episode") void this.saveEpisode(file);
     else if (button.dataset.action === "identify") void this.identifyEpisode(file);
+    else if (button.dataset.action === "refresh-anime") void this.refreshAnime(file);
   }
 
   /** 保存用户输入的剧集 ID 草稿, 不在输入时写入数据库. */
@@ -302,6 +292,24 @@ export class Library extends EventTarget {
         await this.load();
         this.episodeMessages.set(file.file_id, `Matched episode ${result.episode_id}.`);
       }
+    } catch (error) {
+      this.episodeMessages.set(file.file_id, error instanceof Error ? error.message : String(error));
+    } finally {
+      this.episodePending.delete(file.file_id);
+      this.render();
+    }
+  }
+
+  /** 通过已保存的剧集关联刷新完整番剧信息, 保留未提交草稿和播放状态. */
+  private async refreshAnime(file: MediaEntry): Promise<void> {
+    if (file.episode_id === null || this.episodePending.has(file.file_id)) return;
+    this.episodePending.add(file.file_id);
+    this.episodeMessages.delete(file.file_id);
+    this.render();
+    try {
+      const result = await refreshMediaAnime(file.file_id);
+      await this.load();
+      this.episodeMessages.set(file.file_id, `Updated anime ${result.anime_id}: ${result.episode_count} episodes.`);
     } catch (error) {
       this.episodeMessages.set(file.file_id, error instanceof Error ? error.message : String(error));
     } finally {
@@ -389,13 +397,6 @@ export class Library extends EventTarget {
   /** 按展开集合和排序结果渲染紧凑行, 所有文本通过 textContent 设置. */
   private render(): void {
     element("#files-count").textContent = String(this.files.length);
-    const sourceFile = this.files.find((file) => file.path === this.sourcePath);
-    element("#cache-source").textContent = sourceFile
-      ? `${fileName(sourceFile)} (${sourceFile.path})` : "No media source selected.";
-    const cacheAdd = element<HTMLButtonElement>("#cache-add");
-    cacheAdd.disabled = !sourceFile || !this.metadata.has(sourceFile.file_id)
-      || !this.selections.get(sourceFile.path) || this.building.has(sourceFile.path);
-    cacheAdd.textContent = sourceFile && this.building.has(sourceFile.path) ? "Adding cache..." : "Add cache";
     const names = new Set<string>();
     const duplicates = new Set<string>();
     for (const file of this.files) {
@@ -416,7 +417,7 @@ export class Library extends EventTarget {
     const info = this.metadata.get(fileId) ?? null;
     const selection = this.selections.get(path) ?? null;
     const row = document.createElement("details");
-    row.className = `file-row ${file.episode_id !== null ? "matched" : "unmatched"}${path === this.active ? " active" : ""}${path === this.sourcePath ? " selected" : ""}`;
+    row.className = `file-row ${file.episode_id !== null ? "matched" : "unmatched"}${path === this.active ? " active" : ""}`;
     row.dataset.filePath = path;
     row.open = expanded;
 
@@ -487,7 +488,14 @@ export class Library extends EventTarget {
     identify.dataset.path = path;
     identify.textContent = this.episodePending.has(fileId) ? "Working..." : "Identify";
     identify.disabled = this.episodePending.has(fileId);
-    editor.append(label, save, identify);
+    const refreshAnime = document.createElement("button");
+    refreshAnime.type = "button";
+    refreshAnime.dataset.action = "refresh-anime";
+    refreshAnime.dataset.path = path;
+    refreshAnime.textContent = "刷新番剧信息";
+    refreshAnime.title = "Refresh the anime package using the saved episode ID. Save any ID edits first.";
+    refreshAnime.disabled = file.episode_id === null || this.episodePending.has(fileId);
+    editor.append(label, save, identify, refreshAnime);
     details.append(source, identity, saved, editor);
     const shared = document.createElement("p");
     shared.className = "item-status";
@@ -536,10 +544,10 @@ export class Library extends EventTarget {
     if (info) {
       const build = document.createElement("button");
       build.type = "button";
-      build.dataset.action = "select-source";
+      build.dataset.action = "add-cache";
       build.dataset.path = path;
       build.className = "primary-button";
-      build.textContent = path === this.sourcePath ? "Cache source selected" : "Select as cache source";
+      build.textContent = this.building.has(path) ? "正在添加..." : "添加到缓存";
       build.disabled = selection === null || this.building.has(path);
       actions.append(build);
     } else if (metadataError) {

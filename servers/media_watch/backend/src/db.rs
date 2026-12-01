@@ -207,6 +207,17 @@ impl DatabaseManager {
         })
     }
 
+    /// 读取授权目录中媒体当前保存的剧集 ID, 不依赖本地剧集元数据.
+    pub(crate) async fn episode_id(&self, file_id: &str) -> Result<Option<i64>, sqlx::Error> {
+        let hash = decode_sha256(file_id)?;
+        sqlx::query_scalar(
+            "SELECT mf.ddp_epi_id FROM public.media_file mf \
+             WHERE mf.file_sha256 = $1 AND EXISTS (SELECT 1 FROM public.path_file pf \
+                 JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
+                 WHERE pf.file_sha256 = mf.file_sha256 AND p.folder_id = $2)",
+        ).bind(hash.to_vec()).bind(&self.folder_id).fetch_one(&self.pool).await
+    }
+
     /// 仅更新仍可通过授权路径访问的媒体关联, 可选检查并发修改和指定路径.
     pub(crate) async fn set_episode_id(
         &self, file_id: &str, episode_id: Option<i64>, expected: Option<Option<i64>>,

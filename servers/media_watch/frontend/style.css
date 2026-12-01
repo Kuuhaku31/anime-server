@@ -281,9 +281,6 @@ main {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
-.file-row.selected {
-  box-shadow: inset 3px 0 var(--accent);
-}
 .file-row > summary strong,
 .cache-row > summary strong {
   grid-column: 2;
@@ -1011,10 +1008,6 @@ summary:focus-visible {
 }
 .cache-hint {
   padding-block: 4px 8px;
-}
-.cache-add-button {
-  align-self: flex-start;
-  margin: 0 14px 8px;
 }
 .cache-list {
   min-height: 0;

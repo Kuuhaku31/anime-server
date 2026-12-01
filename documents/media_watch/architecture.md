@@ -9,7 +9,7 @@ Anime Server is a PostgreSQL-backed HLS playback service. It offers explicit med
 | `AppConfigManager` | Parse and validate PostgreSQL, media-folder, process, and danmaku-default environment variables |
 | `DatabaseManager` | Own the PostgreSQL pool, validate required schema with read-only queries, list indexed media, update playback and episode fields, and read danmaku |
 | `ProcessManager` | Probe media, manage FFmpeg and ffprobe processes, serialize generation with playback preemption, and enforce resource budgets |
-| `CacheManager` | Own HLS cache handles under `/cache/playback` and coordinate generation, retry, deletion, and shutdown |
+| `CacheManager` | Own HLS cache handles under `/cache/playback` and coordinate generation, pause, retry, deletion, and shutdown |
 | `MediaIndexManager` | Run one cancellable scan-and-hash task on a blocking worker and retain its in-memory progress snapshot |
 | `api` | Validate request values and connect browser routes to the repositories and managers |
 | Browser frontend | Start indexing of the mounted folder, monitor tasks, select indexed media, manage HLS playback, draw Canvas danmaku, and control caches |
@@ -38,7 +38,7 @@ Managers are process-level `OnceLock` instances. Constructors receive dependenci
 
 Cache handles are derived from the serialized ordered cache descriptor. It includes the full SHA-256 content ID, actual video/audio/subtitle stream indices, and `CACHE_VERSION`. Paths, playback positions, browser sessions, and runtime thread counts do not affect identity.
 
-Cache phases are `loading`, `ready`, `running`, `failed`, `completed`, and the transient `stopping` phase during deletion or shutdown. `GET` operations only inspect state. Retry is explicit. Delete stops writers before removing the cache directory. A container recreation preserves the named volume; removing the volume deletes the cache.
+Cache phases are `loading`, `ready`, `running`, `failed`, `completed`, and the transient `stopping` phase during pause, deletion, or shutdown. An explicit pause cancels the queued or active generation, waits for all writers to exit, then returns to `ready` with a fresh cancellation channel. It preserves the published prefix and removes the job from the automatic queue. `GET` operations only inspect state. Resume is explicit through retry, build, or playback priority. Delete stops writers before removing the cache directory. A container recreation preserves the named volume; removing the volume deletes the cache.
 
 The version string changes when the encoding or cache contract changes. Old incompatible cache descriptors are rejected and preserved for explicit operator cleanup rather than silently rewritten.
 
@@ -47,7 +47,7 @@ selection posts a priority request; the newest selection wins. A queued
 preferred cache interrupts the current attempt, waits for encoder reaping and
 temporary-file cleanup, then takes exclusive generation ownership. The old
 task retains its original queue position and resumes from its published prefix
-automatically. Cancellation for deletion or shutdown removes the task instead
+automatically. Cancellation for pause, deletion, or shutdown removes the task instead
 of resuming it. Completed and failed tasks release the queue. A completed
 selection does not interrupt an unrelated active generation task.
 

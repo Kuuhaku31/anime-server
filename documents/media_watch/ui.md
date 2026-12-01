@@ -65,7 +65,7 @@ compact height and exactly two single-line text fields. Unassociated files show
 the filename followed by `该文件未匹配到剧集`. Playback and technical details
 are shown only after expansion.
 Matched rows use green accents and unmatched rows use amber accents. These
-colors remain distinct from playback and cache-source selection highlights.
+colors remain distinct from the current playback highlight.
 Each summary has a Play button that does not expand the row. It uses saved
 stream preferences or server defaults and resumes the saved playback position.
 Expanding a row allows saving a positive episode ID or clearing it with an empty
@@ -77,17 +77,32 @@ Expanding a row also
 requests metadata on demand and shows duration, format, streams, SHA-256, and
 file size.
 
-The user can select video, audio, and subtitle streams, then choose `Select as cache source`. A missing local file or a file size that disagrees with the index is reported instead of being silently re-indexed.
+Each expanded row also offers `刷新番剧信息`. It uses the saved episode ID,
+not an unsaved draft, to refresh the parent anime package and upsert the anime
+and all returned episodes. Local episode metadata need not exist beforehand.
+The button is disabled without an association or while a row's episode operation
+is pending. Success reloads the media list, updating titles for every affected
+file without interrupting playback or discarding editor drafts. Errors are
+shown in the row. Failed package validation or writes leave previous metadata
+intact.
+
+The user can select video, audio, and subtitle streams, then choose `添加到缓存`.
+This immediately creates or reuses the cache with that row's current selections,
+including explicitly disabled audio or subtitles. It does not start playback or
+save playback preferences. Repeated clicks are disabled while the request is
+pending; failures appear in the row. There is no separate cache-source selection
+or second Add cache button. A missing local file or a file size that disagrees
+with the index is reported instead of being silently re-indexed.
 
 ## 4. Cache controls
 
-The cache area shows the selected source and offers `Add cache`. Every cache summary shows its source, handle prefix, phase, resource budget, generated time, duration, and progress bar without expanding the row. Completed items use a distinct success color.
+Every cache summary shows its source, handle prefix, phase, resource budget, generated time, duration, and progress bar without expanding the row. Completed items use a distinct success color.
 
 The cache area is smaller by default. `Hide caches` and `Show caches` toggle it,
 and the size slider adjusts its share of the sidebar. Both preferences are stored
 in browser `localStorage` and restored after a page refresh.
 
-Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. `Retry` resumes a ready cache or retries a failed one. `Delete cache` requires confirmation and stops its writers before removing the cache. There is no Pause or Stop encoding action.
+Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. One encoding-control button shows `暂停生成` while running, including queued jobs, and `Retry / resume` while ready or failed. Pausing waits for process reaping and temporary-file cleanup, releases queue ownership, and keeps published segments playable. The task becomes ready and does not automatically rejoin the background queue. Resume continues the same cache without overwriting its published prefix. Explicitly selecting or resuming playback can also restart a ready cache. Loading, stopping, and completed states disable the encoding button. `Delete cache` requires confirmation and stops its writers before removing the cache.
 
 Only one cache generation runs at a time and uses the detected available CPU
 parallelism for decoder, encoder, and filter threads. A `running` row with zero

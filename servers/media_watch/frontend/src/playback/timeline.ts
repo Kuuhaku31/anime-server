@@ -27,7 +27,7 @@ export function cacheProgress(cache: Pick<CacheEntry, "phase" | "buffered_until"
     loading: "Preparing / queued",
     ready: "Ready",
     running: resources.encoder_slots ? "Generating" : "Queued / preparing",
-    stopping: "Deleting",
+    stopping: "Stopping...",
     completed: "Complete",
     failed: "Generation failed",
   }[cache.phase];

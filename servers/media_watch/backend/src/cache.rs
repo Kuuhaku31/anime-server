@@ -37,13 +37,15 @@ pub(crate) struct CacheSnapshot {
     pub(crate) source_path: Option<PathBuf>,
 }
 
-/// 区分句柄不存在和正在停止, 供 API 显式映射 HTTP 状态.
+/// 区分句柄不存在, 正在恢复和正在停止, 供 API 显式映射 HTTP 状态.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CacheError {
     /// 句柄不存在或已经封闭.
     NotFound,
     /// 句柄正在停止, 不能接受新的构建请求.
     Stopping,
+    /// 句柄仍在恢复, 暂时不能暂停生成.
+    Loading,
 }
 
 impl std::fmt::Display for CacheError {
@@ -52,6 +54,7 @@ impl std::fmt::Display for CacheError {
         formatter.write_str(match self {
             Self::NotFound => "cache handle not found",
             Self::Stopping => "cache generation is stopping",
+            Self::Loading => "cache recovery is still loading",
         })
     }
 }
@@ -142,6 +145,13 @@ impl CacheManager {
         let handle = self.handle(handle_id).await?;
         handle.load(processes).await?;
         handle.run(source_path, metadata, config, processes).await?;
+        handle.snapshot().await
+    }
+
+    /// 暂停生成并保留目录和已发布分片, 回收完成后返回可续接快照.
+    pub(crate) async fn pause(&self, handle_id: &str) -> Result<CacheSnapshot> {
+        let handle = self.handle(handle_id).await?;
+        handle.pause().await?;
         handle.snapshot().await
     }
 

@@ -57,6 +57,11 @@ export function identifyMedia(fileId: string, path: string): Promise<{ episode_i
   return jsonRequest(`/api/media/${encodeURIComponent(fileId)}/identify`, { path });
 }
 
+/** 按媒体已保存的剧集关联刷新所属番剧及全部剧集并写入数据库. */
+export function refreshMediaAnime(fileId: string): Promise<{ anime_id: number; episode_count: number }> {
+  return request(`/api/media/${encodeURIComponent(fileId)}/anime/refresh`, { method: "POST" });
+}
+
 /** 查询当前或最近一次媒体索引任务. */
 export function getMediaIndexTask(): Promise<MediaIndexTask | undefined> {
   return request("/api/media/index-task");
@@ -113,6 +118,11 @@ export function getCache(handleId: string, signal?: AbortSignal): Promise<CacheE
 /** 由服务端解析同内容的源路径并重新构建已有缓存. */
 export function retryCache(handleId: string): Promise<CacheBuild> {
   return request(`/api/cache/${encodeURIComponent(handleId)}/retry`, { method: "POST" });
+}
+
+/** 暂停缓存生成并等待任务回收, 保留缓存文件和已发布播放范围. */
+export function pauseCache(handleId: string): Promise<CacheEntry> {
+  return request(`/api/cache/${encodeURIComponent(handleId)}/pause`, { method: "POST" });
 }
 
 /** 显式优先生成当前播放缓存, 必要时续接已恢复的未完成缓存. */

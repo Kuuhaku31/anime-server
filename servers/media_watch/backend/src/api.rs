@@ -98,6 +98,15 @@ struct IdentifyResponse {
     episode_id: Option<i64>,
 }
 
+/// 描述通过媒体关联剧集刷新完整动画包后的入库结果.
+#[derive(Debug, Serialize)]
+struct RefreshAnimeResponse {
+    /// 本次同步的 Dandanplay 动画 ID.
+    anime_id: i64,
+    /// 本次插入或更新的剧集数量.
+    episode_count: usize,
+}
+
 /// 描述需要识别的授权媒体路径.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,6 +154,7 @@ pub(crate) fn router() -> Router {
     .route("/api/media/{file_id}/metadata", get(media_metadata))
     .route("/api/media/{file_id}/episode", put(set_media_episode))
     .route("/api/media/{file_id}/identify", post(identify_media))
+    .route("/api/media/{file_id}/anime/refresh", post(refresh_media_anime))
     .route("/api/media/configs", put(save_media_configs))
 
     .route("/api/danmaku/{episode_id}", get(load_danmaku))
@@ -153,6 +163,7 @@ pub(crate) fn router() -> Router {
     .route("/api/cache", get(list_cache).post(build_cache))
     .route("/api/cache/{handle_id}", get(cache_detail).delete(delete_cache))
     .route("/api/cache/{handle_id}/retry", post(retry_cache))
+    .route("/api/cache/{handle_id}/pause", post(pause_cache))
     .route("/api/cache/{handle_id}/priority", post(prioritize_cache))
     .route("/playback/{handle_id}/{asset_name}", get(playback_asset))
 }
@@ -272,6 +283,34 @@ async fn identify_media(
         }
     }
     Ok(Json(IdentifyResponse { episode_id: result }))
+}
+
+/// 使用授权媒体当前关联的剧集 ID 获取并事务同步完整动画包.
+async fn refresh_media_anime(
+    Path(file_id): Path<String>,
+) -> Result<Json<RefreshAnimeResponse>, ApiError> {
+    if !crate::utils::check_sha256_ok(&file_id) {
+        return Err(ApiError::bad("file_id must be a SHA-256 hex string"));
+    }
+    let episode_id = services::database().episode_id(&file_id).await.map_err(|error| {
+        match error {
+            sqlx::Error::RowNotFound => ApiError::missing("media file not found"),
+            error => ApiError::internal(error),
+        }
+    })?.filter(|id| *id > 0 && *id <= 9_007_199_254_740_991)
+        .ok_or_else(|| ApiError::media("media has no valid episode association; save an episode ID first"))?;
+    let config = services::config().postgres.clone();
+    let (anime_id, episode_count) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let client = ddp_client()?;
+        let mut db = anime_tool::kg::utils::connect_postgres(
+            &config.host, Some(config.port), &config.username, &config.password, &config.database,
+        )?;
+        anime_tool::kg::ddp_package::sync_episode_package(&client, &mut db, episode_id)
+    }).await.map_err(ApiError::internal)?.map_err(|error| {
+        tracing::warn!(episode_id, error = %error, "Dandanplay anime package synchronization failed");
+        ApiError::media("Dandanplay anime package synchronization failed; check server configuration and logs")
+    })?;
+    Ok(Json(RefreshAnimeResponse { anime_id, episode_count }))
 }
 
 /// 将缺少剧集元数据的外键错误转换为可操作的提示.
@@ -501,6 +540,14 @@ async fn prioritize_cache(Path(handle_id): Path<String>) -> Result<CacheDetailRe
     Ok(Json(snapshot))
 }
 
+/// 暂停缓存生成并等待任务回收, 请求断开也不遗留停止中的句柄.
+async fn pause_cache(Path(handle_id): Path<String>) -> Result<CacheDetailResponse, ApiError> {
+    let mut snapshot = tokio::spawn(async move { services::cache().pause(&handle_id).await })
+        .await.map_err(ApiError::internal)?.map_err(ApiError::cache)?;
+    snapshot.source_path = source_path(&snapshot.spec.media_id, services::database()).await?;
+    Ok(Json(snapshot))
+}
+
 /// 删除缓存实例
 async fn delete_cache(Path(handle_id): Path<String>) -> Result<DeleteCacheResponse, ApiError> {
     tokio::spawn(async move { services::cache().remove(&handle_id).await })
@@ -595,7 +642,8 @@ impl ApiError {
     fn cache(error: anyhow::Error) -> Self {
         match error.downcast_ref::<crate::cache::CacheError>() {
             Some(crate::cache::CacheError::NotFound) => Self::missing(error),
-            Some(crate::cache::CacheError::Stopping) => Self { status: StatusCode::CONFLICT, message: error.to_string() },
+            Some(crate::cache::CacheError::Stopping | crate::cache::CacheError::Loading) =>
+                Self { status: StatusCode::CONFLICT, message: error.to_string() },
             None => Self::internal(format!("{error:#}")),
         }
     }

@@ -1,6 +1,6 @@
 
 // servers/media_watch/frontend/src/ui/library.test.js
-// 验证媒体展开和缓存时长共享按需 metadata, 媒体操作仅选择缓存源.
+// 验证媒体展开共享按需 metadata, 并按各文件表项配置直接创建缓存.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -141,7 +141,7 @@ function dom() {
   globalThis.HTMLButtonElement = Button;
   globalThis.HTMLSelectElement = Select;
   globalThis.HTMLInputElement = Input;
-  const nodes = new Map(["#files", "#files-count", "#library-refresh", "#files-sort", "#cache-source", "#cache-add"]
+  const nodes = new Map(["#files", "#files-count", "#library-refresh", "#files-sort"]
     .map((selector) => [selector, new Element(selector === "#files-sort" ? "select" : "div")]));
   globalThis.document = {
     querySelector: (selector) => nodes.get(selector),
@@ -223,8 +223,7 @@ test("metadata loads on expand and cache creation sends the chosen query", async
   const audio = select(row(container, first.path), "audio");
   audio.value = "off";
   container.emit("change", audio);
-  container.emit("click", action(row(container, first.path), "select-source"));
-  nodes.get("#cache-add").onclick();
+  container.emit("click", action(row(container, first.path), "add-cache"));
   await new Promise(setImmediate);
   assert.deepEqual(queries, [{
     path: first.path, video_stream_index: 4, audio_stream_index: null, subtitle_stream_index: 3,
@@ -299,7 +298,7 @@ test("cache duration loading shares metadata without expanding source rows", asy
   await library.load();
   const container = nodes.get("#files");
   container.emit("click", row(container, added.path).children[0]);
-  assert.equal(action(row(container, added.path), "select-source").disabled, false);
+  assert.equal(action(row(container, added.path), "add-cache").disabled, false);
   assert.equal(select(row(container, added.path), "video").value, "4");
   assert.equal(metadataCalls, 1);
 });

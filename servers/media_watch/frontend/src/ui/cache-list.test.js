@@ -159,12 +159,12 @@ class MediaLibrary extends EventTarget {
 test("one encoding action follows the cache phase without starting playback", () => {
   assert.deepEqual(cacheActions(entry()), { play: true, encoding: "retry", encodingLabel: "Retry / resume", delete: true });
   assert.deepEqual(cacheActions(entry("b".repeat(32), "running")), {
-    play: true, encoding: null, encodingLabel: "Generating", delete: true,
+    play: true, encoding: "pause", encodingLabel: "暂停生成", delete: true,
   });
   assert.equal(cacheActions(entry("b".repeat(32), "loading", "/media/video.mkv", 0)).play, false);
   assert.equal(cacheActions(entry("b".repeat(32), "loading")).encoding, null);
   assert.deepEqual(cacheActions(entry("b".repeat(32), "stopping")), {
-    play: false, encoding: null, encodingLabel: "Deleting", delete: true,
+    play: false, encoding: null, encodingLabel: "Stopping...", delete: true,
   });
   assert.deepEqual(cacheActions(entry("b".repeat(32), "completed", null)), {
     play: false, encoding: null, encodingLabel: "Completed", delete: true,
@@ -198,7 +198,7 @@ test("cache rows expand independently and deletion requires confirmation", async
   container.emit("click", row(container, second.handle_id).children[0]);
   assert.equal(row(container, cache.handle_id).open, true);
   assert.equal(row(container, second.handle_id).open, true);
-  assert.equal(action(row(container, second.handle_id), "encoding").textContent, "Generating");
+  assert.equal(action(row(container, second.handle_id), "encoding").textContent, "暂停生成");
   container.emit("click", action(row(container, cache.handle_id), "play"));
   assert.deepEqual(played, [cache.handle_id]);
   container.emit("click", action(row(container, cache.handle_id), "delete"));
@@ -217,8 +217,8 @@ test("cache rows expand independently and deletion requires confirmation", async
   assert.equal(row(container, second.handle_id).open, true);
 });
 
-// 运行任务不能暂停, ready 缓存只允许一次显式重试.
-test("running caches have no pause action and retry uses pending protection", async (context) => {
+// 同一控制位根据状态执行续接或暂停, 两种请求均阻止重复提交且不切换播放.
+test("encoding switches between retry and pause with pending protection", async (context) => {
   const nodes = dom();
   const store = new CacheStore();
   const cache = entry("a".repeat(32), "ready");
@@ -227,6 +227,9 @@ test("running caches have no pause action and retry uses pending protection", as
   context.mock.method(globalThis, "fetch", async (url, options) => {
     requests.push(url);
     assert.equal(options.method, "POST");
+    if (url === `/api/cache/${cache.handle_id}/pause`) {
+      return Response.json({ ...cache, phase: "ready" });
+    }
     assert.equal(url, `/api/cache/${cache.handle_id}/retry`);
     return Response.json({ cache: { ...cache, phase: "running" } });
   });
@@ -238,11 +241,16 @@ test("running caches have no pause action and retry uses pending protection", as
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   await new Promise(setImmediate);
-  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "Generating");
+  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "暂停生成");
   assert.deepEqual(requests, [`/api/cache/${cache.handle_id}/retry`]);
-  store.entries.set(cache.handle_id, { ...cache, phase: "running" });
-  store.dispatchEvent(new Event("change"));
+  assert.equal(action(row(container, cache.handle_id), "encoding").disabled, false);
+  container.emit("click", action(row(container, cache.handle_id), "encoding"));
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
+  container.emit("click", action(row(container, cache.handle_id), "encoding"));
+  await new Promise(setImmediate);
+  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "Retry / resume");
+  assert.equal(action(row(container, cache.handle_id), "encoding").disabled, false);
+  assert.deepEqual(requests, [`/api/cache/${cache.handle_id}/retry`, `/api/cache/${cache.handle_id}/pause`]);
 });
 
 // 折叠摘要直接显示进度, metadata 到达和轮询均更新同一条进度条.

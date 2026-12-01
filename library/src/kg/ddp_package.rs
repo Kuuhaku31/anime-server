@@ -16,6 +16,25 @@ pub fn sync_package(client: &utils::DdpApiClient, db: &mut Client, anime_id: i64
     Ok(package.episodes.len())
 }
 
+/// 优先查询本地剧集所属动画, 缺失时移除剧集 ID 的末四位, 校验归属后事务同步完整动画包.
+pub fn sync_episode_package(
+    client: &utils::DdpApiClient, db: &mut Client, episode_id: i64,
+) -> Result<(i64, usize)> {
+    if episode_id <= 0 { bail!("ddp_epi_id 必须是正的 int64"); }
+    let anime_id = db.query_opt(
+        "SELECT ddp_ani_id FROM public.dandanplay_episode WHERE ddp_epi_id = $1",
+        &[&episode_id],
+    ).context("查询剧集所属 Dandanplay 动画失败")?
+        .map(|row| row.get::<_, i64>(0)).unwrap_or(episode_id / 10_000);
+    if anime_id <= 0 { bail!("无法从剧集 {episode_id} 推导有效的 Dandanplay 动画 ID"); }
+    let package = fetch_package(client, anime_id)?;
+    if !package.episodes.iter().any(|episode| episode.episode_id == episode_id) {
+        bail!("动画 {anime_id} 的完整剧集列表不包含剧集 {episode_id}, 未修改数据库");
+    }
+    write_package(db, &package)?;
+    Ok((anime_id, package.episodes.len()))
+}
+
 /// 一个动画及其全部剧集信息.
 struct DandanPlayAnimePackage {
     anime_id: i64,                       // Dandanplay 动画 ID.
@@ -46,6 +65,9 @@ fn fetch_package(client: &utils::DdpApiClient, anime_id: i64) -> Result<DandanPl
         bail!("动画 {anime_id} API 返回失败: {message}");
     }
     let bangumi = response.get("bangumi").and_then(Value::as_object).with_context(|| format!("动画 {anime_id} 响应缺少 bangumi 对象"))?;
+    if utils::required_i64(bangumi.get("animeId"), "bangumi.animeId")? != anime_id {
+        bail!("动画 {anime_id} 响应的 animeId 与请求不一致");
+    }
     let episode_values = match bangumi.get("episodes") {
         None | Some(Value::Null) => &[][..],
         Some(Value::Array(episodes)) => episodes.as_slice(),

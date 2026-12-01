@@ -35,6 +35,27 @@ Dandanplay credentials and does not download local episode metadata or danmaku.
 If the database enforces the episode foreign key, a matched episode must already
 exist locally or the request returns `422` and preserves the association.
 
+### `POST /api/media/{file_id}/anime/refresh`
+
+Refreshes the complete anime package for the media's currently saved episode ID.
+No request body is required. The SHA-256 identity must have an indexed path in
+the configured folder. A missing or unauthorized media identity returns `404`;
+an invalid identity returns `400`; a missing or invalid episode association
+returns `422`. Unsaved editor text is not used.
+
+The shared library first reads the episode's local `ddp_ani_id`. If the episode
+metadata is absent, it derives the anime ID by integer division of `ddp_epi_id`
+by `10000`. It always fetches a fresh DDP anime package, verifies the returned
+anime ID and that its episode list includes the requested episode, then upserts
+the anime and all returned episodes in one transaction. Historical episodes
+absent from the response are retained. The operation does not change the media
+association, playback configuration, or danmaku.
+
+Success returns `{"anime_id":18319,"episode_count":12}`. Configuration, upstream,
+validation, and database-write failures return `422` and are logged. Failed
+transactions leave the previous metadata intact. The browser then reloads the
+media list to display updated season and episode titles.
+
 ### `POST /api/media/index-task`
 
 Starts one background scan-and-hash task for the mounted directory. No request
@@ -177,6 +198,20 @@ starts. Published segments remain playable and unchanged. Waiting and preempted
 tasks retain `running` phase but report zero worker resources; they resume
 automatically in original queue order after the priority task completes,
 fails, or is deleted. GET and HLS resource requests remain read-only.
+
+### `POST /api/cache/{handle_id}/pause`
+
+No request body. Cancels a running or queued generation and waits for encoder
+reaping, private work-directory cleanup, and queue release. Returns a cache
+snapshot in `ready` phase, or `completed` if generation finished concurrently.
+Published playlists and segments are preserved and remain playable. Other
+queued caches can proceed. Paused jobs do not rejoin the queue automatically;
+retry, a new build of the same identity, or explicit playback priority resumes
+them. Pausing does not require the source file to still exist.
+
+An already ready, failed, or completed cache has no generation to pause and is
+left unchanged. Loading or stopping returns `409`; an unknown handle returns
+`404`. The server finishes the pause even if the HTTP caller disconnects.
 
 ### `DELETE /api/cache/{handle_id}`
 

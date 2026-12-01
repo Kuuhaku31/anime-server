@@ -156,6 +156,43 @@ impl CacheInstanceHandle {
         Ok(())
     }
 
+    /// 取消排队或运行中的生成任务并等待回收, 保留已发布内容供播放和续接.
+    pub(super) async fn pause(&self) -> Result<()> {
+        let cancel = {
+            let mut phase = self.phase.lock().await;
+            match phase.as_ref().ok_or(CacheError::NotFound)? {
+                Phase::Running { cancel } => {
+                    let cancel = cancel.clone();
+                    transition(&mut phase, Some(Phase::Stopping { cancel: cancel.clone() }))?;
+                    cancel
+                },
+                Phase::Stopping { .. } => return Err(CacheError::Stopping.into()),
+                Phase::Loading { .. } => return Err(CacheError::Loading.into()),
+                _ => return Ok(()),
+            }
+        };
+        cancel.send_replace(true);
+        cancel.closed().await;
+        let mut phase = self.phase.lock().await;
+        match phase.as_ref().ok_or(CacheError::NotFound)? {
+            Phase::Stopping { .. } => {
+                let playlist = match process::read_playlist(&self.path).await {
+                    Ok(playlist) => playlist,
+                    Err(error) => {
+                        transition(&mut phase, Some(Phase::Failed { error: format!("cache pause failed: {error:#}") }))?;
+                        return Err(error);
+                    },
+                };
+                let complete = playlist.is_some_and(|playlist| playlist.complete);
+                let next = if complete { Phase::Completed }
+                    else { Phase::Ready { cancel: watch::channel(false).0 } };
+                transition(&mut phase, Some(next))
+            },
+            Phase::Failed { error } => bail!("cache pause failed: {error}"),
+            _ => Ok(()),
+        }
+    }
+
     /// 幂等停止当前任务并等接收端退出, 返回是否经历了 Stopping.
     pub(super) async fn stop(&self) -> Result<bool> {
         let mut stopped = false;
