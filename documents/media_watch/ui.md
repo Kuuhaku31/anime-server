@@ -10,7 +10,7 @@ The Canvas overlay follows the media timeline and remains visible in supported f
 
 ## 2. Danmaku controls
 
-The episode ID field accepts a user-entered positive integer. When a media file is selected, the field is initialized from its read-only indexed episode ID. The user can enter a different ID for the current browser session; Anime Server never writes that value to PostgreSQL.
+The danmaku episode ID field accepts a user-entered positive integer. When a media file is selected, the field is initialized from its indexed episode ID. Editing this danmaku field only affects the current browser session; use the media row editor to persist an association.
 
 `Load comments` and `Refresh comments` both query the shared PostgreSQL danmaku table. Refresh performs a new query. The loaded array feeds the Canvas overlay and ordered comment list. Changing the ID or selected media cancels an old request and clears comments. The list shows content, time, mode, color, sender, and comment ID.
 
@@ -26,7 +26,14 @@ task after a page refresh and reloads the media list when the task ends.
 
 The list contains only complete PostgreSQL index joins from configured folders.
 `Refresh library` re-reads the database; it does not scan files. Each row shows
-path, saved position, and the read-only indexed episode ID. Expanding a row
+path, saved position, indexed episode ID, and available local season title,
+episode number, and episode title. Missing local metadata is reported.
+Expanding a row allows saving a positive episode ID or clearing it with an empty
+value, and offers online identification of that particular path. Failed or
+unmatched recognition preserves the association. Changes apply to all paths
+with the same SHA-256. Databases enforcing the episode foreign key require the
+episode metadata to be synchronized before either operation can save that ID.
+Expanding a row also
 requests metadata on demand and shows duration, format, streams, SHA-256, and
 file size.
 

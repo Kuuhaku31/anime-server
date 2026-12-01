@@ -6,12 +6,13 @@ Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_P
 
 | Table | Use |
 | --- | --- |
-| `public.media_file` | SHA-256 identity, file size, read-only `ddp_epi_id`, playback position, and stream preferences |
+| `public.media_file` | SHA-256 identity, file size, `ddp_epi_id`, playback position, and stream preferences |
 | `public.path_file` | Join from `(folder_id, related_path)` to `file_sha256` |
 | `public.path` | Indexed path and size within a folder |
 | `public.dandanplay_danmaku` | Read-only danmaku records indexed by episode ID |
+| `public.dandanplay_episode`, `public.dandanplay_anime` | Read-only episode number, episode title, and season title |
 
-`media_file.file_sha256` is a 32-byte SHA-256 value. The API represents it as 64 lowercase hexadecimal characters. The media index task reads and upserts `pre16mib_md5`, `file_size`, and `file_sha256`. `offset` is not read or modified. `ddp_epi_id` is read-only; `NULL` and `-1` are returned as no episode association.
+`media_file.file_sha256` is a 32-byte SHA-256 value. The API represents it as 64 lowercase hexadecimal characters. The media index task reads and upserts `pre16mib_md5`, `file_size`, and `file_sha256`. `offset` is not read or modified. `NULL` and `-1` are returned as no episode association. Episode updates are shared by all paths with the same SHA-256.
 
 Media paths are returned as `/media/<folder_id>/<related_path>`. The repository rejects unconfigured IDs, absolute paths, empty path components, `.` and `..`, backslashes, and NUL bytes. Before probing, playback, or retry, it canonicalizes the file, checks that the result remains below its own folder mount, and verifies that the file size matches both path and media index rows. Copies with the same hash are ordered by folder ID and relative path.
 
@@ -26,6 +27,7 @@ Media paths are returned as `/media/<folder_id>/<related_path>`. The repository 
 | Find one indexed path | `SELECT` | Add cache and save playback settings |
 | Resolve cache sources in a batch | `SELECT` | `GET /api/cache` |
 | Save playback position and stream choices | `UPDATE` | `PUT /api/media/configs` |
+| Set or identify an episode association | `SELECT`, `UPDATE` | `PUT /api/media/{file_id}/episode`, `POST /api/media/{file_id}/identify` |
 | Read ordered comments for an episode | `SELECT` | `GET /api/danmaku/{episode_id}` |
 | Synchronize scanned paths and remove stale paths | `INSERT`, `UPDATE`, `DELETE` | `POST /api/media/index-task` |
 | Upsert path and media content hashes | `INSERT`, `UPDATE` | `POST /api/media/index-task` |
@@ -68,9 +70,18 @@ are isolated, while successful records are still committed.
 
 Danmaku reads select `appear_time`, `mode`, `color`, `user_id`, `cid`, and `content`, filter rows without an appearance time, and order by `(appear_time, cid)`. The response maps nullable text fields to empty strings and returns an array directly. Refresh means querying the database again; no local JSON cache or upstream DandanPlay request is involved.
 
+Episode updates modify only `ddp_epi_id` and require an authorized indexed
+path. Online identification verifies the requested path still points to the
+same content and the old association has not changed before writing. It does
+not insert episode metadata; a left join leaves titles empty until metadata is
+synchronized separately.
+When the database enforces the `ddp_epi_id` foreign key, a new episode ID must
+already exist in `dandanplay_episode`; otherwise the API reports an error and
+the previous association remains unchanged.
+
 ## Prohibited operations
 
-Anime Server must not issue `TRUNCATE`, DDL, grants, schema migrations, `COPY`, or maintenance commands. It must not update episode IDs, danmaku, or unrelated index columns, and it must not repair orphan rows. The new index task is limited to the explicit path and hash upserts above; `anime-tool` remains responsible for identification and danmaku data.
+Anime Server must not issue `TRUNCATE`, DDL, grants, schema migrations, `COPY`, or maintenance commands. It must not update danmaku or unrelated index columns, and it must not repair orphan rows. The index task is limited to the explicit path and hash upserts above; `anime-tool` remains responsible for metadata and danmaku ingestion.
 
 Runtime permissions and shared-account risks are covered in the
 [service deployment guide](../service-deployment.md#数据库权限和迁移).

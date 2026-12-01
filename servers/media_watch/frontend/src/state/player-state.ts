@@ -63,6 +63,12 @@ export interface MediaEntry {
   configs: MediaConfigs;
   /** 同内容路径共享的 DandanPlay 剧集 ID, null 表示尚未关联. */
   episode_id: number | null;
+  /** 数据库中已关联动画的季度标题. */
+  anime_title: string | null;
+  /** 数据库中已关联的剧集号. */
+  episode_number: string | null;
+  /** 数据库中已关联的剧集标题. */
+  episode_title: string | null;
 }
 
 /** 描述可直接显示的单条弹幕, 标识字符串不丢失大整数精度. */

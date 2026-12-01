@@ -286,6 +286,34 @@ main {
   font-size: 11px;
   white-space: nowrap;
 }
+.file-episode-title {
+  grid-row: 3;
+}
+.episode-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+.episode-editor label {
+  display: grid;
+  flex: 1 1 130px;
+  gap: 4px;
+  color: var(--muted);
+}
+.episode-editor input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--foreground);
+  background: var(--button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.episode-editor button {
+  padding: 6px 9px;
+  font-size: 11px;
+}
 .file-details {
   display: grid;
   gap: 8px;

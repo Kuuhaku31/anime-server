@@ -47,6 +47,16 @@ export function listMedia(): Promise<MediaEntry[]> {
   return request("/api/media");
 }
 
+/** 设置或清除媒体内容共享的 Dandanplay 剧集关联. */
+export function setMediaEpisode(fileId: string, episodeId: number | null): Promise<void> {
+  return jsonRequest(`/api/media/${encodeURIComponent(fileId)}/episode`, { episode_id: episodeId }, "PUT");
+}
+
+/** 使用数据库索引的文件名和前缀哈希请求 Dandanplay 精确识别. */
+export function identifyMedia(fileId: string, path: string): Promise<{ episode_id: number | null }> {
+  return jsonRequest(`/api/media/${encodeURIComponent(fileId)}/identify`, { path });
+}
+
 /** 查询当前或最近一次媒体索引任务. */
 export function getMediaIndexTask(): Promise<MediaIndexTask | undefined> {
   return request("/api/media/index-task");

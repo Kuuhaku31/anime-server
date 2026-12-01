@@ -1,8 +1,8 @@
 
 // servers/media_watch/frontend/src/ui/library.ts
-// 展示 PostgreSQL 媒体索引, 只读剧集关联并按需探测元数据.
+// 展示 PostgreSQL 媒体索引, 编辑剧集关联并按需探测元数据.
 
-import { getMediaMetadata, listMedia } from "../api/anime-server.ts";
+import { getMediaMetadata, identifyMedia, listMedia, setMediaEpisode } from "../api/anime-server.ts";
 import type {
   MediaEntry, MediaInfo, PlaybackMedia, PlaybackQuery, StreamInfo, StreamSelection,
 } from "../state/player-state.ts";
@@ -95,6 +95,7 @@ export class Library extends EventTarget {
     };
     this.container.addEventListener("click", (event) => this.click(event));
     this.container.addEventListener("change", (event) => this.change(event));
+    this.container.addEventListener("input", (event) => this.editEpisode(event));
     const refresh = element<HTMLButtonElement>("#library-refresh");
     refresh.onclick = async () => {
       refresh.disabled = true;
@@ -190,6 +191,12 @@ export class Library extends EventTarget {
   private building = new Set<string>();
   /** 各路径重扫和缓存操作的诊断. */
   private errors = new Map<string, string>();
+  /** 同内容媒体共享的剧集 ID 输入草稿. */
+  private episodeDrafts = new Map<string, string>();
+  /** 正在更新或识别的媒体内容标识. */
+  private episodePending = new Set<string>();
+  /** 同内容媒体共享的剧集操作提示. */
+  private episodeMessages = new Map<string, string>();
   /** 当前使用的本地排序选项. */
   private sort: SortOrder = "path";
 
@@ -223,6 +230,65 @@ export class Library extends EventTarget {
       this.dispatchEvent(new Event("change"));
     }
     else if (button.dataset.action === "metadata") void this.loadMetadata(file, true);
+    else if (button.dataset.action === "save-episode") void this.saveEpisode(file);
+    else if (button.dataset.action === "identify") void this.identifyEpisode(file);
+  }
+
+  /** 保存用户输入的剧集 ID 草稿, 不在输入时写入数据库. */
+  private editEpisode(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.dataset.action !== "episode-input") return;
+    const fileId = target.dataset.fileId;
+    if (fileId) this.episodeDrafts.set(fileId, target.value);
+  }
+
+  /** 校验并保存剧集 ID, 空值表示清除关联. */
+  private async saveEpisode(file: MediaEntry): Promise<void> {
+    if (this.episodePending.has(file.file_id)) return;
+    const value = (this.episodeDrafts.get(file.file_id) ?? String(file.episode_id ?? "")).trim();
+    const episodeId = value === "" ? null : Number(value);
+    if (episodeId !== null && (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(episodeId) || episodeId <= 0)) {
+      this.episodeMessages.set(file.file_id, "Episode ID must be a positive integer or empty.");
+      this.render();
+      return;
+    }
+    this.episodePending.add(file.file_id);
+    this.episodeMessages.delete(file.file_id);
+    this.render();
+    try {
+      await setMediaEpisode(file.file_id, episodeId);
+      this.episodeDrafts.delete(file.file_id);
+      await this.load();
+      this.episodeMessages.set(file.file_id, "Episode association saved.");
+    } catch (error) {
+      this.episodeMessages.set(file.file_id, error instanceof Error ? error.message : String(error));
+    } finally {
+      this.episodePending.delete(file.file_id);
+      this.render();
+    }
+  }
+
+  /** 显式识别指定文件副本, 未匹配时保留原有关联. */
+  private async identifyEpisode(file: MediaEntry): Promise<void> {
+    if (this.episodePending.has(file.file_id)) return;
+    this.episodePending.add(file.file_id);
+    this.episodeMessages.delete(file.file_id);
+    this.render();
+    try {
+      const result = await identifyMedia(file.file_id, file.path);
+      if (result.episode_id === null) {
+        this.episodeMessages.set(file.file_id, "No exact match. The existing association was preserved.");
+      } else {
+        this.episodeDrafts.delete(file.file_id);
+        await this.load();
+        this.episodeMessages.set(file.file_id, `Matched episode ${result.episode_id}.`);
+      }
+    } catch (error) {
+      this.episodeMessages.set(file.file_id, error instanceof Error ? error.message : String(error));
+    } finally {
+      this.episodePending.delete(file.file_id);
+      this.render();
+    }
   }
 
   /** 加载单个 metadata 并在同内容列表项间共享结果. */
@@ -349,6 +415,15 @@ export class Library extends EventTarget {
     if (file.episode_id !== null) detail.textContent += ` / Episode ${file.episode_id}`;
     detail.title = detail.textContent;
     summary.append(name, detail);
+    const titles = [file.anime_title, file.episode_number, file.episode_title]
+      .filter((value) => value != null && value !== "").join(" / ");
+    if (titles || file.episode_id !== null) {
+      const episodeTitle = document.createElement("span");
+      episodeTitle.className = "file-summary-meta file-episode-title";
+      episodeTitle.textContent = titles || "Episode metadata unavailable locally";
+      episodeTitle.title = episodeTitle.textContent;
+      summary.append(episodeTitle);
+    }
     row.append(summary);
 
     if (expanded) row.append(this.details(file, info, selection));
@@ -369,10 +444,45 @@ export class Library extends EventTarget {
     const identity = document.createElement("p");
     identity.className = "item-status";
     identity.textContent = `SHA-256: ${fileId} / ${file.file_size} bytes`;
-    const episode = document.createElement("p");
-    episode.className = "item-status";
-    episode.textContent = `Database episode ID: ${file.episode_id ?? "not associated"} (read only)`;
-    details.append(source, identity, saved, episode);
+    const editor = document.createElement("div");
+    editor.className = "episode-editor";
+    const label = document.createElement("label");
+    label.textContent = "Dandanplay episode ID";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.placeholder = "Empty to clear";
+    input.value = this.episodeDrafts.get(fileId) ?? String(file.episode_id ?? "");
+    input.dataset.action = "episode-input";
+    input.dataset.fileId = fileId;
+    input.disabled = this.episodePending.has(fileId);
+    label.append(input);
+    const save = document.createElement("button");
+    save.type = "button";
+    save.dataset.action = "save-episode";
+    save.dataset.path = path;
+    save.textContent = "Save ID";
+    save.disabled = this.episodePending.has(fileId);
+    const identify = document.createElement("button");
+    identify.type = "button";
+    identify.dataset.action = "identify";
+    identify.dataset.path = path;
+    identify.textContent = this.episodePending.has(fileId) ? "Working..." : "Identify";
+    identify.disabled = this.episodePending.has(fileId);
+    editor.append(label, save, identify);
+    details.append(source, identity, saved, editor);
+    const shared = document.createElement("p");
+    shared.className = "item-status";
+    shared.textContent = "The episode association is shared by files with the same SHA-256.";
+    details.append(shared);
+    const episodeMessage = this.episodeMessages.get(fileId);
+    if (episodeMessage) {
+      const message = document.createElement("p");
+      message.className = "item-status";
+      message.setAttribute("role", "status");
+      message.textContent = episodeMessage;
+      details.append(message);
+    }
 
     if (info) {
       const status = document.createElement("p");

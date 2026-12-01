@@ -1,6 +1,6 @@
 
 // servers/media_watch/backend/src/db.rs
-// 只读共享 PostgreSQL 媒体索引并保存观看配置和查询弹幕.
+// 访问共享 PostgreSQL 媒体索引, 观看配置, 剧集关联和弹幕.
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,24 @@ pub(crate) struct MediaPathRecord {
     /// 按 SHA-256 共享的播放位置和流选择.
     pub(crate) configs: MediaConfigs,
     /// 大于 0 的 DandanPlay episode ID, NULL 和 -1 映射为 None.
+    pub(crate) episode_id: Option<i64>,
+    /// Dandanplay 动画季度标题.
+    pub(crate) anime_title: Option<String>,
+    /// Dandanplay 剧集号.
+    pub(crate) episode_number: Option<String>,
+    /// Dandanplay 剧集标题.
+    pub(crate) episode_title: Option<String>,
+}
+
+/// 描述用于 Dandanplay 哈希识别的已授权媒体.
+pub(crate) struct IdentificationSource {
+    /// 用于匹配的媒体文件名称.
+    pub(crate) file_name: String,
+    /// 已索引文件前 16 MiB 的 MD5.
+    pub(crate) prefix_md5: Option<Vec<u8>>,
+    /// 已索引的文件大小.
+    pub(crate) file_size: i64,
+    /// 查询时保存的剧集关联.
     pub(crate) episode_id: Option<i64>,
 }
 
@@ -106,6 +124,14 @@ impl DatabaseManager {
         .execute(&self.pool)
         .await
         .context("PostgreSQL dandanplay_danmaku schema is incompatible")?;
+        sqlx::query(
+            "SELECT de.ddp_epi_id, de.ddp_ani_id, de.ep, de.title, da.title \
+             FROM public.dandanplay_episode de \
+             LEFT JOIN public.dandanplay_anime da ON da.ddp_ani_id = de.ddp_ani_id LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .context("PostgreSQL Dandanplay metadata schema is incompatible")?;
         Ok(())
     }
 
@@ -115,11 +141,14 @@ impl DatabaseManager {
             "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
              p.file_size, mf.watch_position, mf.video_stream_index, \
              mf.audio_stream_index, mf.subtitle_stream_index, \
-             CASE WHEN mf.ddp_epi_id > 0 THEN mf.ddp_epi_id ELSE NULL END AS episode_id \
+             CASE WHEN mf.ddp_epi_id > 0 THEN mf.ddp_epi_id ELSE NULL END AS episode_id, \
+             da.title AS anime_title, de.ep AS episode_number, de.title AS episode_title \
              FROM public.path AS p \
              JOIN public.path_file AS pf \
                ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
              JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
+             LEFT JOIN public.dandanplay_episode AS de ON de.ddp_epi_id = mf.ddp_epi_id \
+             LEFT JOIN public.dandanplay_anime AS da ON da.ddp_ani_id = de.ddp_ani_id \
              WHERE p.folder_id = ANY($1::text[]) \
                AND lower(p.related_path) ~ \
                  '\\.(mp4|mkv|avi|mov|m4v|webm|ts|m2ts|mts|wmv|flv|mpg|mpeg|vob|ogv|3gp)$' \
@@ -143,9 +172,61 @@ impl DatabaseManager {
                     file_size: row.try_get("file_size")?,
                     configs,
                     episode_id: row.try_get("episode_id")?,
+                    anime_title: row.try_get("anime_title")?,
+                    episode_number: row.try_get("episode_number")?,
+                    episode_title: row.try_get("episode_title")?,
                 })
             })
             .collect()
+    }
+
+    /// 按内容身份查询授权目录中的文件名和哈希识别参数.
+    pub(crate) async fn identification_source(
+        &self, file_id: &str, path: &Path,
+    ) -> Result<IdentificationSource, sqlx::Error> {
+        let hash = decode_sha256(file_id)?;
+        let (folder_id, related_path) = self.related_path(path)?;
+        let row = sqlx::query(
+            "SELECT p.related_path, mf.pre16mib_md5, mf.file_size, mf.ddp_epi_id \
+             FROM public.media_file mf \
+             JOIN public.path_file pf ON pf.file_sha256 = mf.file_sha256 \
+             JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
+             WHERE mf.file_sha256 = $1 AND p.folder_id = $2 AND p.related_path = $3",
+        ).bind(hash.to_vec()).bind(folder_id).bind(related_path).fetch_one(&self.pool).await?;
+        let related_path: String = row.try_get("related_path")?;
+        let file_name = Path::new(&related_path).file_stem()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| sqlx::Error::Protocol("invalid indexed media filename".to_owned()))?
+            .to_owned();
+        Ok(IdentificationSource {
+            file_name,
+            prefix_md5: row.try_get("pre16mib_md5")?,
+            file_size: row.try_get("file_size")?,
+            episode_id: row.try_get("ddp_epi_id")?,
+        })
+    }
+
+    /// 仅更新仍可通过授权路径访问的媒体关联, 可选检查并发修改和指定路径.
+    pub(crate) async fn set_episode_id(
+        &self, file_id: &str, episode_id: Option<i64>, expected: Option<Option<i64>>,
+        expected_path: Option<&Path>,
+    ) -> Result<bool, sqlx::Error> {
+        let hash = decode_sha256(file_id)?;
+        let path = expected_path.map(|path| self.related_path(path)).transpose()?;
+        let result = sqlx::query(
+            "UPDATE public.media_file mf SET ddp_epi_id = $2 \
+             WHERE mf.file_sha256 = $1 \
+               AND (NOT $3::boolean OR mf.ddp_epi_id IS NOT DISTINCT FROM $4::bigint) \
+               AND EXISTS (SELECT 1 FROM public.path_file pf \
+                   JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
+                   WHERE pf.file_sha256 = mf.file_sha256 AND p.folder_id = ANY($5::text[]) \
+                     AND ($6::text IS NULL OR (p.folder_id = $6 AND p.related_path = $7)))",
+        ).bind(hash.to_vec()).bind(episode_id).bind(expected.is_some())
+            .bind(expected.flatten()).bind(&self.folder_ids)
+            .bind(path.as_ref().map(|value| &value.0))
+            .bind(path.as_ref().map(|value| &value.1)).execute(&self.pool).await?;
+        Ok(result.rows_affected() != 0)
     }
 
     /// 按 SHA-256 查找所有授权文件夹中稳定排序的源路径副本.

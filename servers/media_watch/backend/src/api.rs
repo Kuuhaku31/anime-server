@@ -78,6 +78,42 @@ struct ListMediaResponseItem {
     configs: MediaConfigs,
     /// 同内容路径共享的 DandanPlay 剧集 ID, null 表示尚未关联.
     episode_id: Option<i64>,
+    /// 已关联动画的季度标题.
+    anime_title: Option<String>,
+    /// 已关联的剧集号.
+    episode_number: Option<String>,
+    /// 已关联的剧集标题.
+    episode_title: Option<String>,
+}
+
+/// 描述手动设置或清除剧集关联的请求.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EpisodeIdRequest {
+    /// 正数剧集 ID, null 表示清除关联.
+    #[serde(deserialize_with = "deserialize_episode_id")]
+    episode_id: Option<i64>,
+}
+
+/// 区分显式 null 和缺少剧集 ID 字段的请求.
+fn deserialize_episode_id<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where D: serde::Deserializer<'de> {
+    Option::<i64>::deserialize(deserializer)
+}
+
+/// 描述一次 Dandanplay 精确识别的结果.
+#[derive(Debug, Serialize)]
+struct IdentifyResponse {
+    /// 匹配到的剧集 ID, null 表示没有精确匹配.
+    episode_id: Option<i64>,
+}
+
+/// 描述需要识别的授权媒体路径.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IdentifyRequest {
+    /// 本次识别使用的媒体副本路径.
+    path: PathBuf,
 }
 
 /// 描述单个媒体实时探测得到的 metadata 和共享配置.
@@ -117,6 +153,8 @@ pub(crate) fn router() -> Router {
     .route("/api/media/index-task", get(get_media_index_task).post(start_media_index_task))
     .route("/api/media/index-task/{task_id}", delete(cancel_media_index_task))
     .route("/api/media/{file_id}/metadata", get(media_metadata))
+    .route("/api/media/{file_id}/episode", put(set_media_episode))
+    .route("/api/media/{file_id}/identify", post(identify_media))
     .route("/api/media/configs", put(save_media_configs))
 
     .route("/api/danmaku/{episode_id}", get(load_danmaku))
@@ -184,7 +222,7 @@ async fn cancel_media_index_task(
         .ok_or_else(|| ApiError::missing("media index task not found"))
 }
 
-/// 只读取当前 folder 已索引路径, 播放配置和只读剧集 ID.
+/// 读取当前 folder 已索引路径, 播放配置和剧集关联.
 async fn list_media()
 -> Result<ListMediaResponse, ApiError>
 {
@@ -196,7 +234,103 @@ async fn list_media()
             file_size: record.file_size,
             configs: record.configs,
             episode_id: record.episode_id,
+            anime_title: record.anime_title,
+            episode_number: record.episode_number,
+            episode_title: record.episode_title,
         }).collect::<Vec<_>>().into())
+}
+
+/// 手动设置或清除授权媒体的 Dandanplay 剧集关联.
+async fn set_media_episode(
+    Path(file_id): Path<String>,
+    input: Result<Json<EpisodeIdRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    if !crate::utils::check_sha256_ok(&file_id) {
+        return Err(ApiError::bad("file_id must be a SHA-256 hex string"));
+    }
+    let Json(request) = input.map_err(ApiError::bad)?;
+    if request.episode_id.is_some_and(|id| id <= 0 || id > 9_007_199_254_740_991) {
+        return Err(ApiError::bad("episode_id must be a positive safe integer or null"));
+    }
+    let updated = services::database().set_episode_id(&file_id, request.episode_id, None, None)
+        .await.map_err(episode_update_error)?;
+    if !updated { return Err(ApiError::missing("media file not found")); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// 使用已索引的文件名, 前缀 MD5 和大小请求 Dandanplay 精确识别.
+async fn identify_media(
+    Path(file_id): Path<String>,
+    input: Result<Json<IdentifyRequest>, JsonRejection>,
+) -> Result<Json<IdentifyResponse>, ApiError> {
+    if !crate::utils::check_sha256_ok(&file_id) {
+        return Err(ApiError::bad("file_id must be a SHA-256 hex string"));
+    }
+    let Json(request) = input.map_err(ApiError::bad)?;
+    let source = services::database().identification_source(&file_id, &request.path).await.map_err(|error| {
+        match error {
+            sqlx::Error::RowNotFound => ApiError::missing("media file not found"),
+            sqlx::Error::Protocol(message) => ApiError::bad(message),
+            error => ApiError::internal(error),
+        }
+    })?;
+    if source.prefix_md5.as_ref().is_none_or(|md5| md5.len() != 16) || source.file_size <= 0 {
+        return Err(ApiError::media("media index is missing a valid prefix MD5 or file size"));
+    }
+    let expected_episode = source.episode_id;
+    let result = tokio::task::spawn_blocking(move || identify_with_ddp(source)).await
+        .map_err(|error| ApiError::internal(format!("identification worker failed: {error}")))?
+        .map_err(|error| {
+            tracing::warn!(error = %error, "Dandanplay identification failed");
+            ApiError::media("Dandanplay identification failed; check server configuration and logs")
+        })?;
+    if let Some(episode_id) = result {
+        if episode_id > 9_007_199_254_740_991 {
+            return Err(ApiError::media("Dandanplay returned an unsupported episode ID"));
+        }
+        let changed = services::database()
+            .set_episode_id(&file_id, Some(episode_id), Some(expected_episode), Some(&request.path))
+            .await.map_err(episode_update_error)?;
+        if !changed {
+            return Err(ApiError { status: StatusCode::CONFLICT,
+                message: "media association changed or is no longer available".to_owned() });
+        }
+    }
+    Ok(Json(IdentifyResponse { episode_id: result }))
+}
+
+/// 将缺少剧集元数据的外键错误转换为可操作的提示.
+fn episode_update_error(error: sqlx::Error) -> ApiError {
+    if error.as_database_error().is_some_and(|error| error.is_foreign_key_violation()) {
+        ApiError::media("episode is not in the local database; synchronize Dandanplay metadata first")
+    } else {
+        ApiError::internal(error)
+    }
+}
+
+/// 在线程池中调用共享 Dandanplay 客户端并解析唯一精确匹配.
+fn identify_with_ddp(source: crate::db::IdentificationSource) -> anyhow::Result<Option<i64>> {
+    use anyhow::{ensure, Context};
+    let appid = std::env::var("ANIME_TOOL_APPID").context("ANIME_TOOL_APPID is required")?;
+    let secret = std::env::var("ANIME_TOOL_APPSECRET").context("ANIME_TOOL_APPSECRET is required")?;
+    ensure!(!appid.trim().is_empty() && !secret.trim().is_empty(), "Dandanplay credentials cannot be empty");
+    let base = match std::env::var("DANDANPLAY_API_BASE") {
+        Ok(value) => value,
+        Err(std::env::VarError::NotPresent) => "https://api.dandanplay.net".to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    let timeout = match std::env::var("REQUEST_TIMEOUT") {
+        Ok(value) => value.parse::<u64>().context("REQUEST_TIMEOUT must be a positive integer")?,
+        Err(std::env::VarError::NotPresent) => 15,
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(timeout > 0, "REQUEST_TIMEOUT must be positive");
+    let client = anime_tool::kg::utils::DdpApiClient::new(
+        appid, secret, std::time::Duration::from_secs(timeout), &base,
+    )?;
+    let md5 = source.prefix_md5.context("media prefix MD5 is missing")?;
+    let response = client.match_hash_only(&source.file_name, &md5, source.file_size)?;
+    anime_tool::kg::utils::parse_ddp_exact_match(&response)
 }
 
 /// 按数据库内容 ID 探测一个仍存在的媒体副本.

@@ -10,7 +10,30 @@ Returns the dark-mode default, danmaku display defaults, and authorized `folder_
 
 ### `GET /api/media`
 
-Returns indexed media in the configured `FOLDER_IDS`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<folder_id>/<related_path>` path, indexed `file_size`, saved playback `configs`, and a nullable read-only `episode_id`. The endpoint does not scan or probe files.
+Returns indexed media in the configured `FOLDER_IDS`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<folder_id>/<related_path>` path, indexed `file_size`, saved playback `configs`, nullable `episode_id`, `anime_title`, `episode_number`, and `episode_title`. Title fields are nullable when local Dandanplay metadata is missing. The endpoint does not scan or probe files.
+
+### `PUT /api/media/{file_id}/episode`
+
+Set the episode ID using `{ "episode_id": 123 }`, or clear it with
+`{ "episode_id": null }`. The field is required and must be a positive
+JavaScript-safe integer or null. Returns `204`; an invalid request returns `400`
+and an unknown or unauthorized content ID returns `404`. The association belongs
+to the SHA-256 identity and affects all copies of the same content. If the
+database has an episode foreign key, the ID must already exist in local
+Dandanplay metadata; otherwise the request returns `422`.
+
+### `POST /api/media/{file_id}/identify`
+
+Provide the specific authorized indexed copy as
+`{ "path": "/media/series/episode.mkv" }`. The service sends its filename,
+indexed first 16 MiB MD5, and size to Dandanplay using `hashOnly` matching.
+It returns `{ "episode_id": 123 }` on a unique exact match and writes the ID,
+or `{ "episode_id": null }` when unmatched without changing the existing ID.
+API errors and invalid responses also leave the ID unchanged. A concurrent
+association or path change returns `409`. The request requires configured
+Dandanplay credentials and does not download local episode metadata or danmaku.
+If the database enforces the episode foreign key, a matched episode must already
+exist locally or the request returns `422` and preserves the association.
 
 ### `POST /api/media/index-task`
 
@@ -137,11 +160,13 @@ Returns `{"status":"ok"}` when the HTTP server is available.
 
 ## Removed routes
 
-There are no identify, episode-write, server-side danmaku-settings, upstream danmaku, or cache-stop routes. The index endpoints only scan and hash media paths; anime identification and danmaku ingestion remain `anime-tool` operations.
+There are no server-side danmaku-settings, upstream danmaku, or cache-stop routes.
+The index endpoints only scan and hash media paths; metadata and danmaku
+ingestion remain `anime-tool` operations.
 
 ## Access control
 
 The API has no built-in authentication. Protect the whole site and especially
-`/api/media/index-task` with a trusted reverse proxy and access control. These
+the media indexing and episode-write endpoints with a trusted reverse proxy and access control. These
 endpoints read every file under selected media mounts and modify PostgreSQL index
 tables.

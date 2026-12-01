@@ -35,8 +35,9 @@ Compose 文件中的字面 `$` 必须写成 `$$`; 其他特殊字符应按 YAML 
 
 `media_watch` 需要数据库 `CONNECT`, schema `USAGE`, 对
 `public.path`, `public.path_file`, `public.media_file` 和
-`public.dandanplay_danmaku` 的 `SELECT`, 以及对 `media_file` 播放配置列的
-`UPDATE`. 若启用网页媒体索引任务, 还需允许对 `path` 插入和更新已扫描
+`public.dandanplay_danmaku`, `public.dandanplay_episode` 和
+`public.dandanplay_anime` 的 `SELECT`, 以及对 `media_file` 播放配置列和
+`ddp_epi_id` 的 `UPDATE`. 若启用网页媒体索引任务, 还需允许对 `path` 插入和更新已扫描
 路径字段并删除所选目录的过期行, 对 `path_file` 插入和更新哈希, 以及对
 `media_file` 插入或更新 `file_sha256`, `pre16mib_md5` 和 `file_size`.
 具体契约见[媒体数据库文档](media_watch/database.md). 这些权限扩大了
@@ -99,8 +100,8 @@ curl --fail http://127.0.0.1:15608/health
 curl --fail http://127.0.0.1:56082/health
 ```
 
-播放器需要数据库中存在路径和 SHA-256 媒体索引. 可在网页右侧选择目录
-并启动索引任务, 也可对每个配置的 folder ID 执行以下命令, 将 `qb`
+播放器需要数据库中存在路径和 SHA-256 媒体索引. 可在网页右侧扫描全部
+配置目录, 也可对每个配置的 folder ID 执行以下命令, 将 `qb`
 替换为实际 ID:
 
 ```sh
@@ -109,8 +110,10 @@ cargo run --bin media -- qb
 ```
 
 这些命令会修改 `PG_DB` 对应的数据库; `path` 还会删除该目录的过期路径.
-执行前确认目标数据库, ID 和宿主机目录. 剧集识别和弹幕同步也由
-[工具](tools/README.md)负责. 播放器启动会验证 schema; 网页索引接口会读取
+执行前确认目标数据库, ID 和宿主机目录. 网页支持手动设置剧集 ID 或使用
+Dandanplay 凭据在线识别; 动画元数据和弹幕仍由[工具](tools/README.md)同步.
+数据库启用剧集外键时, 手动输入或识别到的 ID 必须先同步到本地剧集表.
+播放器启动会验证 schema; 网页索引接口会读取
 已选媒体挂载并写入上述索引表.
 
 `view_watch` 没有内置认证. 能访问站点的用户可修改所有文件的剧集 ID
@@ -120,8 +123,8 @@ cargo run --bin media -- qb
 反向代理应指向运行站点的主机及其 `VIEW_WATCH_PORT`.
 
 `media_watch` 同样没有内置认证. 能访问站点的用户可以播放已索引媒体,
-并通过索引接口读取挂载中的目录及修改索引数据库. 不要将其直接暴露给
-不可信网络; 应通过可信反向代理对整个站点和 `/api/media/index-task`
+并通过索引和剧集接口读取挂载中的目录, 修改索引数据库和共享剧集 ID.
+不要将其直接暴露给不可信网络; 应通过可信反向代理对整个站点及写入接口
 提供 HTTPS, 认证及访问控制.
 
 ## 日常操作和存储

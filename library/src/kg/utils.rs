@@ -367,6 +367,33 @@ impl DdpApiClient {
     }
 }
 
+/// 解析 Dandanplay 精确匹配结果, 未匹配时返回空值.
+pub fn parse_ddp_exact_match(body: &str) -> Result<Option<i64>> {
+    let response: serde_json::Value = serde_json::from_str(body)
+        .context("解析 Dandanplay 匹配响应失败")?;
+    if response.get("success").and_then(serde_json::Value::as_bool) != Some(true)
+        || response.get("errorCode").and_then(serde_json::Value::as_i64) != Some(0)
+    {
+        let message = response.get("errorMessage").and_then(serde_json::Value::as_str)
+            .unwrap_or("无错误信息");
+        bail!("Dandanplay 匹配请求失败: {message}");
+    }
+    match response.get("isMatched").and_then(serde_json::Value::as_bool) {
+        Some(false) => Ok(None),
+        Some(true) => {
+            let matches = response.get("matches").and_then(serde_json::Value::as_array)
+                .context("精确匹配响应缺少 matches 数组")?;
+            let [matched] = matches.as_slice() else {
+                bail!("精确匹配响应必须包含唯一剧集");
+            };
+            let id = required_i64(matched.get("episodeId"), "matches[0].episodeId")?;
+            if id == 0 { bail!("剧集 ID 必须大于 0"); }
+            Ok(Some(id))
+        }
+        None => bail!("匹配响应缺少有效的 isMatched 字段"),
+    }
+}
+
 /// 将可选 JSON 整数解析为 PostgreSQL integer 范围内的值.
 pub fn optional_i32(value: &serde_json::Value, key: &str) -> Result<Option<i32>> {
     match value.get(key) {
