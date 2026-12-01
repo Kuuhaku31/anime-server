@@ -104,31 +104,15 @@ impl DatabaseManager {
 
     /// 只通过 SELECT 验证媒体索引和弹幕表字段, 不管理共享 schema.
     async fn validate_schema(&self) -> Result<()> {
-        sqlx::query(
-            "SELECT p.folder_id, p.related_path, p.file_size, pf.file_sha256, \
-             mf.file_size, mf.ddp_epi_id, mf.watch_position, mf.video_stream_index, \
-             mf.audio_stream_index, mf.subtitle_stream_index \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             LIMIT 0",
-        )
+        sqlx::query(include_str!("../sql/validate_media_schema.sql"))
         .execute(&self.pool)
         .await
         .context("PostgreSQL media_file/path_file/path schema is incompatible")?;
-        sqlx::query(
-            "SELECT ddp_epi_id, cid, appear_time, mode, color, user_id, content \
-             FROM public.dandanplay_danmaku LIMIT 0",
-        )
+        sqlx::query(include_str!("../sql/validate_danmaku_schema.sql"))
         .execute(&self.pool)
         .await
         .context("PostgreSQL dandanplay_danmaku schema is incompatible")?;
-        sqlx::query(
-            "SELECT de.ddp_epi_id, de.ddp_ani_id, de.ep, de.title, da.title \
-             FROM public.dandanplay_episode de \
-             LEFT JOIN public.dandanplay_anime da ON da.ddp_ani_id = de.ddp_ani_id LIMIT 0",
-        )
+        sqlx::query(include_str!("../sql/validate_dandanplay_schema.sql"))
         .execute(&self.pool)
         .await
         .context("PostgreSQL Dandanplay metadata schema is incompatible")?;
@@ -137,23 +121,7 @@ impl DatabaseManager {
 
     /// 读取所有授权文件夹中已完整建立 SHA-256 关联的媒体列表.
     pub(crate) async fn list_paths_with_configs(&self) -> Result<MediaPathList, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
-             p.file_size, mf.watch_position, mf.video_stream_index, \
-             mf.audio_stream_index, mf.subtitle_stream_index, \
-             CASE WHEN mf.ddp_epi_id > 0 THEN mf.ddp_epi_id ELSE NULL END AS episode_id, \
-             da.title AS anime_title, de.ep AS episode_number, de.title AS episode_title \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             LEFT JOIN public.dandanplay_episode AS de ON de.ddp_epi_id = mf.ddp_epi_id \
-             LEFT JOIN public.dandanplay_anime AS da ON da.ddp_ani_id = de.ddp_ani_id \
-             WHERE p.folder_id = $1 \
-               AND lower(p.related_path) ~ \
-                 '\\.(mp4|mkv|avi|mov|m4v|webm|ts|m2ts|mts|wmv|flv|mpg|mpeg|vob|ogv|3gp)$' \
-             ORDER BY p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
-        )
+        let rows = sqlx::query(include_str!("../sql/list_paths_with_configs.sql"))
         .bind(&self.folder_id)
         .fetch_all(&self.pool)
         .await?;
@@ -186,13 +154,8 @@ impl DatabaseManager {
     ) -> Result<IdentificationSource, sqlx::Error> {
         let hash = decode_sha256(file_id)?;
         let (folder_id, related_path) = self.related_path(path)?;
-        let row = sqlx::query(
-            "SELECT p.related_path, mf.pre16mib_md5, mf.file_size, mf.ddp_epi_id \
-             FROM public.media_file mf \
-             JOIN public.path_file pf ON pf.file_sha256 = mf.file_sha256 \
-             JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
-             WHERE mf.file_sha256 = $1 AND p.folder_id = $2 AND p.related_path = $3",
-        ).bind(hash.to_vec()).bind(folder_id).bind(related_path).fetch_one(&self.pool).await?;
+        let row = sqlx::query(include_str!("../sql/identification_source.sql"))
+            .bind(hash.to_vec()).bind(folder_id).bind(related_path).fetch_one(&self.pool).await?;
         let related_path: String = row.try_get("related_path")?;
         let file_name = Path::new(&related_path).file_stem()
             .and_then(|name| name.to_str())
@@ -210,12 +173,8 @@ impl DatabaseManager {
     /// 读取授权目录中媒体当前保存的剧集 ID, 不依赖本地剧集元数据.
     pub(crate) async fn episode_id(&self, file_id: &str) -> Result<Option<i64>, sqlx::Error> {
         let hash = decode_sha256(file_id)?;
-        sqlx::query_scalar(
-            "SELECT mf.ddp_epi_id FROM public.media_file mf \
-             WHERE mf.file_sha256 = $1 AND EXISTS (SELECT 1 FROM public.path_file pf \
-                 JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
-                 WHERE pf.file_sha256 = mf.file_sha256 AND p.folder_id = $2)",
-        ).bind(hash.to_vec()).bind(&self.folder_id).fetch_one(&self.pool).await
+        sqlx::query_scalar(include_str!("../sql/episode_id.sql"))
+            .bind(hash.to_vec()).bind(&self.folder_id).fetch_one(&self.pool).await
     }
 
     /// 仅更新仍可通过授权路径访问的媒体关联, 可选检查并发修改和指定路径.
@@ -225,15 +184,8 @@ impl DatabaseManager {
     ) -> Result<bool, sqlx::Error> {
         let hash = decode_sha256(file_id)?;
         let path = expected_path.map(|path| self.related_path(path)).transpose()?;
-        let result = sqlx::query(
-            "UPDATE public.media_file mf SET ddp_epi_id = $2 \
-             WHERE mf.file_sha256 = $1 \
-               AND (NOT $3::boolean OR mf.ddp_epi_id IS NOT DISTINCT FROM $4::bigint) \
-               AND EXISTS (SELECT 1 FROM public.path_file pf \
-                   JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
-                   WHERE pf.file_sha256 = mf.file_sha256 AND p.folder_id = $5 \
-                     AND ($6::text IS NULL OR (p.folder_id = $6 AND p.related_path = $7)))",
-        ).bind(hash.to_vec()).bind(episode_id).bind(expected.is_some())
+        let result = sqlx::query(include_str!("../sql/set_episode_id.sql"))
+            .bind(hash.to_vec()).bind(episode_id).bind(expected.is_some())
             .bind(expected.flatten()).bind(&self.folder_id)
             .bind(path.as_ref().map(|value| &value.0))
             .bind(path.as_ref().map(|value| &value.1)).execute(&self.pool).await?;
@@ -246,18 +198,7 @@ impl DatabaseManager {
         file_id: &str,
     ) -> Result<Vec<MediaSourceRecord>, sqlx::Error> {
         let hash = decode_sha256(file_id)?;
-        let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
-             p.file_size AS path_size, mf.file_size AS media_size, \
-             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
-             mf.subtitle_stream_index \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 AND pf.file_sha256 = $2 \
-             ORDER BY p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
-        )
+        let rows = sqlx::query(include_str!("../sql/paths_with_configs_by_id.sql"))
         .bind(&self.folder_id)
         .bind(hash.to_vec())
         .fetch_all(&self.pool)
@@ -268,17 +209,7 @@ impl DatabaseManager {
     /// 按授权文件夹的逻辑路径读取已登记的媒体身份和播放配置.
     pub(crate) async fn source_by_path(&self, path: &Path) -> Result<Option<MediaSourceRecord>, sqlx::Error> {
         let (folder_id, related_path) = self.related_path(path)?;
-        let row = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
-             p.file_size AS path_size, mf.file_size AS media_size, \
-             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
-             mf.subtitle_stream_index \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 AND p.related_path = $2",
-        )
+        let row = sqlx::query(include_str!("../sql/source_by_path.sql"))
         .bind(folder_id)
         .bind(related_path)
         .fetch_optional(&self.pool)
@@ -297,18 +228,7 @@ impl DatabaseManager {
             return Ok(Vec::new());
         }
         let hash_values = hashes.iter().map(|hash| hash.to_vec()).collect::<Vec<_>>();
-        let rows = sqlx::query(
-            "SELECT encode(mf.file_sha256, 'hex') AS file_id, p.folder_id, p.related_path, \
-             p.file_size AS path_size, mf.file_size AS media_size, \
-             mf.watch_position, mf.video_stream_index, mf.audio_stream_index, \
-             mf.subtitle_stream_index \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             JOIN public.media_file AS mf ON mf.file_sha256 = pf.file_sha256 \
-             WHERE p.folder_id = $1 AND pf.file_sha256 = ANY($2::bytea[]) \
-             ORDER BY pf.file_sha256, p.folder_id COLLATE \"C\", p.related_path COLLATE \"C\"",
-        )
+        let rows = sqlx::query(include_str!("../sql/sources_by_ids.sql"))
         .bind(&self.folder_id)
         .bind(hash_values)
         .fetch_all(&self.pool)
@@ -323,17 +243,7 @@ impl DatabaseManager {
         configs: &MediaConfigs,
     ) -> Result<(), sqlx::Error> {
         let (folder_id, related_path) = self.related_path(path)?;
-        let updated = sqlx::query_scalar::<_, String>(
-            "UPDATE public.media_file AS mf SET \
-             watch_position = $3, video_stream_index = $4, \
-             audio_stream_index = $5, subtitle_stream_index = $6 \
-             FROM public.path AS p \
-             JOIN public.path_file AS pf \
-               ON pf.folder_id = p.folder_id AND pf.related_path = p.related_path \
-             WHERE p.folder_id = $1 AND p.related_path = $2 \
-               AND mf.file_sha256 = pf.file_sha256 \
-             RETURNING encode(mf.file_sha256, 'hex')",
-        )
+        let updated = sqlx::query_scalar::<_, String>(include_str!("../sql/save_configs_by_path.sql"))
         .bind(folder_id)
         .bind(related_path)
         .bind(configs.position)
@@ -351,12 +261,7 @@ impl DatabaseManager {
 
     /// 验证剧集仍被当前挂载目录中的媒体关联, 限制在线同步范围.
     pub(crate) async fn has_episode(&self, episode_id: i64) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM public.media_file mf \
-             JOIN public.path_file pf ON pf.file_sha256 = mf.file_sha256 \
-             JOIN public.path p ON p.folder_id = pf.folder_id AND p.related_path = pf.related_path \
-             WHERE mf.ddp_epi_id = $1 AND p.folder_id = $2)",
-        )
+        sqlx::query_scalar(include_str!("../sql/has_episode.sql"))
         .bind(episode_id)
         .bind(&self.folder_id)
         .fetch_one(&self.pool)
@@ -368,14 +273,7 @@ impl DatabaseManager {
         &self,
         episode_id: i64,
     ) -> Result<Vec<DanmakuComment>, sqlx::Error> {
-        sqlx::query(
-            "SELECT appear_time AS time, mode::integer AS mode, color, \
-             COALESCE(user_id::text, '') AS sender, cid::text AS comment_id, \
-             COALESCE(content, '') AS content \
-             FROM public.dandanplay_danmaku \
-             WHERE ddp_epi_id = $1 AND appear_time IS NOT NULL \
-             ORDER BY appear_time, cid",
-        )
+        sqlx::query(include_str!("../sql/danmaku.sql"))
         .bind(episode_id)
         .fetch_all(&self.pool)
         .await?

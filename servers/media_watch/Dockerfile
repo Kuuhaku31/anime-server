@@ -19,6 +19,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY library ./library
 COPY tools/Cargo.toml ./tools/Cargo.toml
 COPY tools/bin ./tools/bin
+COPY tools/sql ./tools/sql
 COPY tools/tests ./tools/tests
 COPY servers/media_watch/backend ./servers/media_watch/backend
 # -p 用于指定要构建的包

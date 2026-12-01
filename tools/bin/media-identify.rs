@@ -35,7 +35,7 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     let env = utils::EnvConfig::load(false)?;
     let mut db = env.connect_configured()?;
-    let rows = db.query(utils::sql!("media/select_unidentified.sql"), &[])
+    let rows = db.query(include_str!("../sql/media/select_unidentified.sql"), &[])
         .context("查询待识别媒体文件失败")?;
     if rows.is_empty() {
         println!("没有可识别的媒体文件");
@@ -46,7 +46,7 @@ fn run() -> Result<()> {
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
     let client = utils::DdpApiClient::new(appid, appsecret, config.timeout, &config.api_base)?;
-    let update = db.prepare(utils::sql!("media/update_identification.sql"))
+    let update = db.prepare(include_str!("../sql/media/update_identification.sql"))
         .context("准备更新媒体剧集 ID 失败")?;
     let progress = utils::progress_bar(rows.len(), utils::SYNC_PROGRESS_TEMPLATE, None)?;
     let (mut matched, mut unmatched, mut skipped, mut failed) = (0, 0, 0, 0);

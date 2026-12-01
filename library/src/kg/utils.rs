@@ -32,11 +32,11 @@ pub const FILE_BUFFER_SIZE: usize = 1024 * 1024;
 /// 计算文件前 16 MiB 的 MD5, 较短文件则计算全部内容.
 const MD5_PREFIX_BYTES: u64 = 16 * 1024 * 1024;
 
-/// 在编译时载入共享库中的 SQL 文件, 不依赖运行目录.
+/// 在编译时载入 library/sql 中的 SQL 文件, 不依赖运行目录.
 #[macro_export]
 macro_rules! sql {
     ($file:literal) => {
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../library/src/kg/sql/", $file))
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../library/sql/", $file))
     };
 }
 pub use crate::sql;

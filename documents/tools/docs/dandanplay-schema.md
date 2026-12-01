@@ -84,7 +84,8 @@ ALTER TABLE public.media_file
 `ids` 只保存 `bgm_ani_id`, Dandanplay 动画 ID 从 `view_ids.ddp_ani_id` 查询,
 其类型为 `bigint`, 通过 `dandanplay_anime.bgm_ani_id` 关联得到.
 迁移会重建依赖 `media_file.ddp_epi_id` 的 `view_meida_file`.
-实际迁移脚本为 `src/kg/sql/ddp/migrate_schema.sql`.
+共享库 SQL 统一存放于 `library/sql/`, 通过 `sql!` 宏在编译时引用.
+实际迁移脚本为 `library/sql/ddp/migrate_schema.sql`.
 上述 SQL 记录了原迁移. 当前数据库的 `media_file.ddp_epi_id` 已无剧集外键,
 检查约束为 `ddp_epi_id >= -1`, 其中 `-1` 表示无法精确关联.
 

@@ -22,56 +22,10 @@ const EPISODE_PAGE_SIZE: usize = 200;
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 /// 动画表建表语句
-const CREATE_ANI_TABLE_SQL: &str = "
-CREATE TABLE IF NOT EXISTS bangumi_anime (
-    id INTEGER PRIMARY KEY,
-    type INTEGER,
-    name TEXT,
-    name_cn TEXT,
-    summary TEXT,
-    series INTEGER,
-    nsfw INTEGER,
-    locked INTEGER,
-    date TEXT,
-    platform TEXT,
-    volumes INTEGER,
-    eps INTEGER,
-    total_episodes INTEGER,
-    rating_rank INTEGER,
-    rating_total INTEGER,
-    rating_score REAL,
-    collection_wish INTEGER,
-    collection_collect INTEGER,
-    collection_doing INTEGER,
-    collection_on_hold INTEGER,
-    collection_dropped INTEGER,
-    image_large TEXT,
-    image_common TEXT,
-    image_medium TEXT,
-    image_small TEXT,
-    image_grid TEXT,
-    meta_tags TEXT,
-    tags TEXT,
-    official_site TEXT
-)";
+const CREATE_ANI_TABLE_SQL: &str = include_str!("../sql/bgm-pkg/create_anime.sql");
 
 /// 剧集表建表语句
-const CREATE_EPISODE_TABLE_SQL: &str = "
-CREATE TABLE IF NOT EXISTS bangumi_episode (
-    id INTEGER PRIMARY KEY,
-    subject_id INTEGER,
-    type INTEGER,
-    name TEXT,
-    name_cn TEXT,
-    sort REAL,
-    ep REAL,
-    airdate TEXT,
-    comment INTEGER,
-    duration TEXT,
-    duration_seconds INTEGER,
-    desc TEXT,
-    disc INTEGER
-)";
+const CREATE_EPISODE_TABLE_SQL: &str = include_str!("../sql/bgm-pkg/create_episode.sql");
 
 /// 动画表列名
 const ANI_COLUMNS: &[&str] = &[
@@ -251,7 +205,7 @@ fn set_id(cli: SetIdCli) -> Result<()> {
     let mut ids = match &cli.ids_file {
         Some(path) => read_positive_ints(path)?,
         None => {
-            let mut stmt = connection.prepare("SELECT id FROM bangumi_anime ORDER BY id")?;
+            let mut stmt = connection.prepare(include_str!("../sql/bgm-pkg/select_anime_ids.sql"))?;
             stmt.query_map([], |row| row.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?
         }
@@ -260,10 +214,10 @@ fn set_id(cli: SetIdCli) -> Result<()> {
     ids.dedup();
 
     let tx = connection.transaction()?;
-    tx.execute("DROP TABLE IF EXISTS bangumi_anime_ids", [])?;
-    tx.execute("CREATE TABLE bangumi_anime_ids (id INTEGER PRIMARY KEY)", [])?;
+    tx.execute(include_str!("../sql/bgm-pkg/drop_ids.sql"), [])?;
+    tx.execute(include_str!("../sql/bgm-pkg/create_ids.sql"), [])?;
     {
-        let mut stmt = tx.prepare("INSERT INTO bangumi_anime_ids (id) VALUES (?)")?;
+        let mut stmt = tx.prepare(include_str!("../sql/bgm-pkg/insert_id.sql"))?;
         for id in &ids {
             stmt.execute([id])?;
         }
@@ -277,7 +231,7 @@ fn set_id(cli: SetIdCli) -> Result<()> {
 /// 从 bangumi_anime_ids 表读取全部 ID
 fn read_db_ids(connection: &Connection) -> Result<Vec<i64>> {
     let mut stmt = connection
-        .prepare("SELECT id FROM bangumi_anime_ids ORDER BY id")
+        .prepare(include_str!("../sql/bgm-pkg/select_ids.sql"))
         .context("无法读取 bangumi_anime_ids 表, 请先执行 set-id")?;
     Ok(stmt
         .query_map([], |row| row.get::<_, i64>(0))?
@@ -579,7 +533,11 @@ fn build_upsert_sql(table: &str, columns: &[&str], primary_key: &str) -> String 
         .map(|c| format!("{c} = excluded.{c}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("INSERT INTO {table} ({names}) VALUES ({placeholders}) ON CONFLICT({primary_key}) DO UPDATE SET {updates}")
+    format!(
+        include_str!("../sql/bgm-pkg/upsert_row.sql"),
+        table = table, names = names, placeholders = placeholders,
+        primary_key = primary_key, updates = updates,
+    )
 }
 
 /// 创建 HTTP 客户端

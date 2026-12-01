@@ -18,6 +18,11 @@ Media paths are returned as `/media/<related_path>` and mapped to the configured
 
 ## Database operations
 
+Service-owned queries are maintained in `servers/media_watch/backend/sql/`.
+`backend/src/db.rs` embeds them at compile time with `include_str!` and retains
+parameter binding and result mapping. The SQL files are application queries,
+not schema migrations, and do not need to be deployed separately at runtime.
+
 | Operation | SQL action | Entry point |
 | --- | --- | --- |
 | Validate media schema | `SELECT` | Startup |

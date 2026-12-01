@@ -71,7 +71,7 @@ fn run() -> Result<()> {
     let mut db = env.connect_configured()?;
     // 获取全部动画 ID, 忽略 NULL 并去重排序.
     let ids: Vec<i32> = db.query(
-        utils::sql!("bgm/select_ids.sql"),
+        include_str!("../sql/bgm/select_ids.sql"),
         &[],
     )
     .context("读取 public.ids.bgm_ani_id 失败")?
@@ -293,7 +293,7 @@ fn write_package(db: &mut Client, package: &AnimePackage) -> Result<()> {
     // 写入或更新 bangumi_anime 的业务字段并刷新更新时间.
     {
         transaction.execute(
-            utils::sql!("bgm/upsert_anime.sql"),
+            include_str!("../sql/bgm/upsert_anime.sql"),
             &[
                 &package.anime_id,
                 &package.title,
@@ -311,7 +311,7 @@ fn write_package(db: &mut Client, package: &AnimePackage) -> Result<()> {
     // 写入或更新动画的剧集记录, 不删除 API 本次未返回的历史记录.
     {
         let statement = transaction.prepare(
-            utils::sql!("bgm/upsert_episode.sql"),
+            include_str!("../sql/bgm/upsert_episode.sql"),
         ).context("准备剧集 upsert 语句失败")?;
         for episode in &package.episodes {
             transaction

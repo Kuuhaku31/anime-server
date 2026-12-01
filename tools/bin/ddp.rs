@@ -40,7 +40,7 @@ fn run() -> Result<()> {
     #[allow(non_snake_case)]
     let mut DB = env.connect_configured()?;
     let ids = DB
-        .query(utils::sql!("ddp/select_ids.sql"), &[])
+        .query(include_str!("../sql/ddp/select_ids.sql"), &[])
         .context("读取 public.view_ids.ddp_ani_id 失败")?
         .into_iter()
         .map(|row| row.try_get(0).context("读取 Dandanplay 动画 ID 失败"))

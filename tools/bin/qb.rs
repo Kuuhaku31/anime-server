@@ -291,12 +291,12 @@ fn transaction_1(db: &mut Client, torrents: &[QbTorrent]) -> Result<Vec<FileReco
     let file_count = torrents.iter().map(|torrent| torrent.files.len()).sum::<usize>();
     let progress = progress_bar(torrents.len() + file_count * 2, "数据库阶段 1")?;
     let mut tx = db.transaction().context("开始第一阶段事务失败")?;
-    let ins_in_qb = tx.prepare(utils::sql!("qb/insert_in_qb.sql"))?;
-    let ins_torrent = tx.prepare(utils::sql!("qb/upsert_torrent.sql"))?;
-    let ins_files = tx.prepare(utils::sql!("qb/insert_torrent_files.sql"))?;
-    let del_stale = tx.prepare(utils::sql!("qb/delete_stale_torrent_files.sql"))?;
-    let select_hashes = tx.prepare(utils::sql!("qb/select_path_hashes.sql"))?;
-    tx.execute(utils::sql!("qb/clear_in_qb.sql"), &[])
+    let ins_in_qb = tx.prepare(include_str!("../sql/qb/insert_in_qb.sql"))?;
+    let ins_torrent = tx.prepare(include_str!("../sql/qb/upsert_torrent.sql"))?;
+    let ins_files = tx.prepare(include_str!("../sql/qb/insert_torrent_files.sql"))?;
+    let del_stale = tx.prepare(include_str!("../sql/qb/delete_stale_torrent_files.sql"))?;
+    let select_hashes = tx.prepare(include_str!("../sql/qb/select_path_hashes.sql"))?;
+    tx.execute(include_str!("../sql/qb/clear_in_qb.sql"), &[])
         .context("清空 in_qb 失败")?;
 
     let mut records = Vec::with_capacity(file_count);
@@ -464,9 +464,9 @@ fn transaction_2(
     hashes: &[FileRecord],
 ) -> Result<()> {
     let mut tx = db.transaction().context("开始第二阶段事务失败")?;
-    let path_stmt = tx.prepare(utils::sql!("qb/upsert_logical_paths.sql"))?;
-    let path_hash_stmt = tx.prepare(utils::sql!("qb/upsert_logical_path_hashes.sql"))?;
-    let torrent_hash_stmt = tx.prepare(utils::sql!("qb/update_torrent_file_hashes.sql"))?;
+    let path_stmt = tx.prepare(include_str!("../sql/qb/upsert_logical_paths.sql"))?;
+    let path_hash_stmt = tx.prepare(include_str!("../sql/qb/upsert_logical_path_hashes.sql"))?;
+    let torrent_hash_stmt = tx.prepare(include_str!("../sql/qb/update_torrent_file_hashes.sql"))?;
     for chunk in paths.chunks(DB_BATCH_SIZE) {
         let folder_ids = chunk.iter().filter_map(|record| record.logical.as_ref()
             .map(|logical| logical.folder_id.clone())).collect::<Vec<_>>();

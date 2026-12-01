@@ -23,6 +23,7 @@ struct Cli {
     db: PathBuf,
 }
 
+/// 重建 SQLite ID 对照表并按输入顺序写入记录.
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let text = fs::read_to_string(&cli.input)?;
@@ -30,18 +31,11 @@ fn main() -> anyhow::Result<()> {
 
     let mut conn = Connection::open(&cli.db)?;
     let tx = conn.transaction()?;
-    tx.execute_batch(
-        "DROP TABLE IF EXISTS ids;
-         CREATE TABLE ids (
-             bgm_id INTEGER PRIMARY KEY,
-             mikan_id INTEGER,
-             ddp_id INTEGER
-         );",
-    )?;
+    tx.execute_batch(include_str!("../sql/set-db-ids/recreate_ids.sql"))?;
     {
         // 主键重复时以后出现的行覆盖先前的行
         let mut stmt = tx
-            .prepare("INSERT OR REPLACE INTO ids (bgm_id, mikan_id, ddp_id) VALUES (?1, ?2, ?3)")?;
+            .prepare(include_str!("../sql/set-db-ids/upsert_ids.sql"))?;
         for (bgm, mikan, ddp) in &rows {
             stmt.execute(params![bgm, mikan, ddp])?;
         }

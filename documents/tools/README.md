@@ -21,3 +21,11 @@ cargo run --bin <命令> -- <参数>
 ```
 
 数据库和 API 凭据等配置请参考各命令文档. 不要将实际凭据提交到仓库.
+
+## SQL 目录
+
+工具专用 SQL 集中在 `tools/sql/`, 按命令或业务分类存放.
+工具通过 `include_str!` 编译期嵌入 SQL, 运行时不需要额外挂载 SQL 目录.
+动态 SQL 模板只替换已有的表名, 列名和表达式, 数据值仍使用原有参数绑定.
+共享库内部使用的 SQL 保留在 `library/sql/`, 服务专用 SQL 位于
+`servers/media_watch/backend/sql/`.

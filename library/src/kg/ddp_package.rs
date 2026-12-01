@@ -22,7 +22,7 @@ pub fn sync_episode_package(
 ) -> Result<(i64, usize)> {
     if episode_id <= 0 { bail!("ddp_epi_id 必须是正的 int64"); }
     let anime_id = db.query_opt(
-        "SELECT ddp_ani_id FROM public.dandanplay_episode WHERE ddp_epi_id = $1",
+        utils::sql!("ddp/select_anime_by_episode.sql"),
         &[&episode_id],
     ).context("查询剧集所属 Dandanplay 动画失败")?
         .map(|row| row.get::<_, i64>(0)).unwrap_or(episode_id / 10_000);

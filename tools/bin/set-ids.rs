@@ -43,10 +43,10 @@ fn run() -> Result<()> {
 
     // 串行化同表的写入, 防止并发导入在清空后混入另一份文件的数据.
     // 不删除表结构, 清空或 COPY 失败时旧数据随事务一起回滚.
-    tx.batch_execute("LOCK TABLE public.ids IN EXCLUSIVE MODE; DELETE FROM public.ids;")
+    tx.batch_execute(include_str!("../sql/set-ids/clear_ids.sql"))
         .context("锁定并清空 ids 表失败")?;
     let mut writer = tx.copy_in(
-        "COPY public.ids (bgm_ani_id) FROM STDIN",
+        include_str!("../sql/set-ids/copy_ids.sql"),
     ).context("开始批量写入 ids 表失败")?;
     for row in &rows {
         // 仅输出经过校验的整数, 无需处理文本转义.

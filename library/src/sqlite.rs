@@ -6,6 +6,7 @@ use anyhow::Result;
 use rusqlite::{Connection, params_from_iter};
 use std::path::Path;
 
+/// 按列定义重建 SQLite 表, 并使用参数绑定写入所有行.
 pub fn write_table(
     db_path: &Path,
     table_name: &str,
@@ -20,16 +21,20 @@ pub fn write_table(
         .map(|v| format!("{v} TEXT"))
         .collect::<Vec<_>>()
         .join(", ");
-    connection.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
-    connection.execute(&format!("CREATE TABLE {table} ({definitions})"), [])?;
+    connection.execute(&format!(crate::sql!("sqlite/drop_table.sql"), table = table), [])?;
+    connection.execute(&format!(
+        crate::sql!("sqlite/create_table.sql"), table = table, definitions = definitions,
+    ), [])?;
 
     let placeholders = (1..=columns.len())
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
-        "INSERT INTO {table} ({}) VALUES ({placeholders})",
-        quoted_columns.join(", ")
+        crate::sql!("sqlite/insert_row.sql"),
+        table = table,
+        columns = quoted_columns.join(", "),
+        placeholders = placeholders,
     );
 
     let mut statement = connection.prepare(&sql)?;
@@ -42,6 +47,7 @@ pub fn write_table(
     Ok(())
 }
 
+/// 使用双引号引用 SQLite 标识符, 并转义名称中的双引号.
 fn quote_identifier(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
 }

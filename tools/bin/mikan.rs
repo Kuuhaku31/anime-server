@@ -63,7 +63,7 @@ fn run() -> Result<()> {
     // 指定了 ID 时直接使用, 否则读取去重后的订阅 ID
     let ids: Vec<i32> = match cli.id {
         Some(id) => vec![id],
-        None => db.query(utils::sql!("mikan/select_ids.sql"), &[]).context("读取 public.view_ids.mikan_rss_id 失败")?
+        None => db.query(include_str!("../sql/mikan/select_ids.sql"), &[]).context("读取 public.view_ids.mikan_rss_id 失败")?
             .into_iter().map(|row| row.try_get(0)).collect::<std::result::Result<_, _>>()?,
     };
     if ids.is_empty() {
@@ -77,9 +77,9 @@ fn run() -> Result<()> {
     .build().context("创建 HTTP 客户端失败")?;
 
     // 在请求前准备语句, 尽早发现表结构问题, 并复用服务器端执行计划.
-    let rss_stmt = db.prepare(utils::sql!("mikan/upsert_rss.sql"))
+    let rss_stmt = db.prepare(include_str!("../sql/mikan/upsert_rss.sql"))
         .context("准备 mikan_rss 更新语句失败")?;
-    let torrent_stmt = db.prepare(utils::sql!("mikan/upsert_torrent.sql"))
+    let torrent_stmt = db.prepare(include_str!("../sql/mikan/upsert_torrent.sql"))
         .context("准备 mikan_torrent 更新语句失败")?;
     // 设置进度条
     let progress = utils::progress_bar(ids.len(), utils::SYNC_PROGRESS_TEMPLATE, None)?;

@@ -353,10 +353,7 @@ fn validate_range(name: &str, value: f64, minimum: f64, maximum: f64) -> Result<
 fn load_danmaku(db: &mut Client, episode_id: i64) -> Result<Vec<AssDanmaku>> {
     let rows = db
         .query(
-            "SELECT appear_time, mode, color, content
-             FROM public.dandanplay_danmaku
-             WHERE ddp_epi_id = $1
-             ORDER BY appear_time NULLS LAST, cid",
+            include_str!("../sql/kg-play/select_danmaku.sql"),
             &[&episode_id],
         )
         .with_context(|| format!("查询剧集 {episode_id} 的数据库弹幕失败"))?;

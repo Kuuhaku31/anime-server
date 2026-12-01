@@ -1061,7 +1061,9 @@ fn upsert_rows(
 ) -> Result<(u64, usize)> {
     let qualified_table = format!("{}.{}", quote_identifier(schema), quote_identifier(table));
     let mut transaction = db.transaction().context("开始 ODS 导入事务失败")?;
-    transaction.batch_execute(&format!("LOCK TABLE {qualified_table} IN ROW EXCLUSIVE MODE"))
+    transaction.batch_execute(&format!(
+        include_str!("../sql/ods2pg/lock_table.sql"), qualified_table = qualified_table,
+    ))
         .with_context(|| format!("锁定目标表 {schema}.{table} 失败"))?;
     let columns = load_column_types(&mut transaction, schema, table)?;
     let resolved = mappings.clone_with_types(&columns)?;
@@ -1122,13 +1124,7 @@ fn load_column_types(
     table: &str,
 ) -> Result<std::collections::HashMap<String, (String, bool)>> {
     let rows = transaction.query(
-        "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), \
-                (a.attgenerated <> '') AS generated, a.attidentity = 'a' AS identity_always \
-         FROM pg_catalog.pg_class c \
-         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
-         JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
-         WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p') \
-           AND a.attnum > 0 AND NOT a.attisdropped",
+        include_str!("../sql/ods2pg/select_column_types.sql"),
         &[&schema, &table],
     ).with_context(|| format!("读取目标表 {schema}.{table} 列信息失败"))?;
     if rows.is_empty() {
@@ -1203,9 +1199,9 @@ fn build_update_sql(schema: &str, table: &str, mappings: &ResolvedMappings) -> S
         })
         .collect::<Vec<_>>();
     format!(
-        "UPDATE {}.{} SET {} WHERE {}",
-        quote_identifier(schema), quote_identifier(table),
-        updates.join(", "), conditions.join(" AND ")
+        include_str!("../sql/ods2pg/update_row.sql"),
+        schema = quote_identifier(schema), table = quote_identifier(table),
+        updates = updates.join(", "), conditions = conditions.join(" AND "),
     )
 }
 
@@ -1226,12 +1222,12 @@ fn build_upsert_sql(schema: &str, table: &str, mappings: &ResolvedMappings) -> S
         })
         .collect::<Vec<_>>();
     format!(
-        "INSERT INTO {}.{} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
-        quote_identifier(schema),
-        quote_identifier(table),
-        columns.join(", "),
-        values.join(", "),
-        conflict.join(", "),
-        update.join(", ")
+        include_str!("../sql/ods2pg/upsert_row.sql"),
+        schema = quote_identifier(schema),
+        table = quote_identifier(table),
+        columns = columns.join(", "),
+        values = values.join(", "),
+        conflict = conflict.join(", "),
+        updates = update.join(", "),
     )
 }

@@ -25,6 +25,7 @@ struct Cli {
     dirs: Vec<PathBuf>,
 }
 
+/// 扫描所有指定目录并在事务中重建 SQLite 文件列表.
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
@@ -38,15 +39,9 @@ fn main() -> anyhow::Result<()> {
 
     let mut conn = Connection::open(&cli.db)?;
     let tx = conn.transaction()?;
-    tx.execute_batch(
-        "DROP TABLE IF EXISTS file;
-         CREATE TABLE file (
-             folder TEXT NOT NULL,
-             name TEXT NOT NULL
-         );",
-    )?;
+    tx.execute_batch(include_str!("../sql/scan-files/recreate_files.sql"))?;
     {
-        let mut stmt = tx.prepare("INSERT INTO file (folder, name) VALUES (?1, ?2)")?;
+        let mut stmt = tx.prepare(include_str!("../sql/scan-files/insert_file.sql"))?;
         for (folder, name) in &files {
             stmt.execute(params![folder, name])?;
         }
