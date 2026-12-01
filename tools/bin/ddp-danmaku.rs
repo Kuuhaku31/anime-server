@@ -7,6 +7,7 @@ use anime_tool::{
     api::DandanplayClient,
     cache::Cache,
     cli::{CommonArgs, QueryArgs},
+    dandanplay::DdpEpiId,
 };
 
 #[derive(Parser, Debug)]
@@ -19,7 +20,7 @@ struct Cli {
     query: QueryArgs,
 
     /// Dandanplay episode ID.
-    episode_id: i64,
+    episode_id: DdpEpiId,
 }
 
 fn main() -> anyhow::Result<()> {

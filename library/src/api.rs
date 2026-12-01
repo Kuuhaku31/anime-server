@@ -17,6 +17,8 @@ use reqwest::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::dandanplay::DdpEpiId;
+
 const API_BASE: &str = "https://api.dandanplay.net";
 const USER_AGENT_VALUE: &str = "anime-tool/0.1";
 
@@ -133,7 +135,7 @@ impl DandanplayClient {
         Self::check_response(response, api_path)
     }
 
-    pub fn danmaku(&self, episode_id: i64) -> anyhow::Result<String> {
+    pub fn danmaku(&self, episode_id: DdpEpiId) -> anyhow::Result<String> {
         let api_path = format!("/api/v2/comment/{episode_id}");
         let timestamp = Self::timestamp()?;
 

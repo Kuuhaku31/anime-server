@@ -4,8 +4,9 @@
 
 use std::{fs, path::PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use anime_tool::{api::DandanplayClient, cli::CommonArgs};
+use anime_tool::dandanplay::DdpEpiId;
 use clap::Parser;
 
 /// 命令行输入的 Dandanplay 剧集 ID 和 JSON 输出文件.
@@ -17,7 +18,7 @@ use clap::Parser;
 )]
 struct Cli {
     /// Dandanplay 剧集 ID.
-    ddp_epi_id: i64,
+    ddp_epi_id: DdpEpiId,
     /// 保存 API 原始响应的文件路径.
     output_path: PathBuf,
     /// Dandanplay API 认证和全局配置选项.
@@ -36,9 +37,7 @@ fn main() {
 /// 请求指定剧集的弹幕 API 并将未经转换的响应正文写入目标文件.
 fn run() -> Result<()> {
     let cli = Cli::parse();
-    if cli.ddp_epi_id <= 0 {
-        bail!("ddp_epi_id 必须是正整数");
-    }
+
 
     let config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&config)?;

@@ -9,6 +9,8 @@ use std::{
 
 use anyhow::Context;
 
+use crate::dandanplay::DdpEpiId;
+
 pub struct Cache {
     root: PathBuf,
 }
@@ -28,7 +30,7 @@ impl Cache {
             .join(format!("{hash}.json"))
     }
 
-    pub fn danmaku_file(&self, episode_id: i64) -> PathBuf {
+    pub fn danmaku_file(&self, episode_id: DdpEpiId) -> PathBuf {
         self.dandanplay_root()
             .join("danmaku")
             .join(format!("{episode_id}.json"))

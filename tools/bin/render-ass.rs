@@ -7,9 +7,7 @@ use std::fs;
 use clap::Parser;
 
 use anime_tool::{
-    ass::{AssSettings, render_from_json},
-    cache::Cache,
-    cli::CommonArgs,
+    ass::{AssSettings, render_from_json}, cache::Cache, cli::CommonArgs, dandanplay::DdpEpiId,
 };
 
 /// `render-ass` 命令行参数.
@@ -25,7 +23,7 @@ struct Cli {
     common: CommonArgs,
 
     /// Dandanplay 剧集 ID.
-    episode_id: i64,
+    episode_id: DdpEpiId,
 
     /// ASS 输出路径.
     #[arg(long = "output_path")]
