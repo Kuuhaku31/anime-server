@@ -13,6 +13,7 @@ import { CacheList } from "./ui/cache-list.ts";
 import { DanmakuPanel } from "./ui/danmaku-panel.ts";
 import { DanmakuSettingsPanel } from "./ui/danmaku-settings.ts";
 import { MediaIndexPanel } from "./ui/media-index.ts";
+import { SidebarLayout } from "./ui/sidebar-layout.ts";
 
 const player = element<HTMLVideoElement>("#player");
 const caches = new CacheStore();
@@ -23,6 +24,7 @@ const cacheList = new CacheList(caches, (handleId) => controller.openCached(hand
 const danmaku = new DanmakuPanel();
 const settings = new DanmakuSettingsPanel();
 const mediaIndex = new MediaIndexPanel(() => library.load(), (error) => controller.fail(error));
+new SidebarLayout((error) => controller.fail(error));
 const overlay = new DanmakuRenderer(player, element<HTMLCanvasElement>("#danmaku-canvas"),
   (message) => { element("#danmaku-render-error").textContent = message; });
 danmaku.addEventListener("change", () => overlay.setComments(danmaku.data));
@@ -48,8 +50,7 @@ function syncDanmaku(): void {
 async function initialize(): Promise<void> {
   const config = await getConfig();
   settings.initialize(config.danmaku);
-  await Promise.all([library.load(), caches.start()]);
-  await mediaIndex.initialize(config.folder_ids);
+  await Promise.all([library.load(), caches.start(), mediaIndex.initialize(config.folder_ids)]);
 }
 
 initialize().catch((error) => controller.fail(error));

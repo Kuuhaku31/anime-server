@@ -18,13 +18,11 @@ The user can change Canvas visibility, font size, outline width, opacity, scroll
 
 ## 3. Media indexing and files
 
-The indexing controls appear above the media list. Select one or more authorized
-folders, or use `Select all`, then run `Scan paths and calculate hashes`. The
-backend scans the selected folders, synchronizes paths and removes stale path
-rows, then calculates missing media hashes. Progress, current path, byte counts,
-and bounded failure details are shown in the panel. `Cancel task` requests a
-cooperative stop. The browser restores the current task after a page refresh and
-reloads the media list when the task ends.
+`Scan all` beside `Refresh library` scans every configured folder, synchronizes
+paths and removes stale path rows, then calculates missing media hashes. A compact
+progress bar shows the active task, and `Cancel scan` requests a cooperative stop.
+Failures are reported in the player error area. The browser restores the current
+task after a page refresh and reloads the media list when the task ends.
 
 The list contains only complete PostgreSQL index joins from configured folders.
 `Refresh library` re-reads the database; it does not scan files. Each row shows
@@ -37,6 +35,10 @@ The user can select video, audio, and subtitle streams, then choose `Select as c
 ## 4. Cache controls
 
 The cache area shows the selected source and offers `Add cache`. Every cache summary shows its source, handle prefix, phase, resource budget, generated time, duration, and progress bar without expanding the row. Completed items use a distinct success color.
+
+The cache area is smaller by default. `Hide caches` and `Show caches` toggle it,
+and the size slider adjusts its share of the sidebar. Both preferences are stored
+in browser `localStorage` and restored after a page refresh.
 
 Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. `Retry` resumes a ready cache or retries a failed one. `Delete cache` requires confirmation and stops its writers before removing the cache. There is no Pause or Stop encoding action.
 

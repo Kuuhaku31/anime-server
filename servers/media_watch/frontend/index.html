@@ -133,9 +133,13 @@
         </div>
         <div class="files-heading-actions">
           <span id="files-count" class="count-badge">0</span>
+          <button id="media-index-start" type="button" disabled>Scan all</button>
           <button id="library-refresh" type="button">Refresh library</button>
+          <button id="media-index-cancel" type="button" hidden>Cancel scan</button>
+          <button id="cache-toggle" type="button" aria-controls="cache-panel" aria-expanded="true">Hide caches</button>
         </div>
       </div>
+      <progress id="media-index-progress" class="media-index-progress" aria-label="Media indexing progress" hidden></progress>
       <!-- 排序仅作用于浏览器列表, 不改变服务端文件地址或播放配置. -->
       <label class="library-sort">
         <span>Sort by</span>
@@ -148,33 +152,18 @@
           <option value="progress-desc">Playback progress</option>
         </select>
       </label>
-      <section class="media-index-controls" aria-label="Media indexing">
-        <div class="media-index-heading">
-          <strong>Scan and index</strong>
-          <div class="media-index-selection">
-            <label class="media-index-select-all"><input id="media-index-all" type="checkbox" /> Select all</label>
-            <button id="media-index-clear" type="button">Clear</button>
-          </div>
-        </div>
-        <div id="media-index-folders" class="media-index-folders"></div>
-        <div class="media-index-actions">
-          <button id="media-index-start" class="primary-button" type="button">Scan paths and calculate hashes</button>
-          <button id="media-index-cancel" type="button" hidden>Cancel task</button>
-        </div>
-        <progress id="media-index-progress" class="media-index-progress" max="1" value="0" hidden></progress>
-        <p id="media-index-status" class="media-index-status" role="status">Loading media folders...</p>
-        <p id="media-index-details" class="media-index-details"></p>
-        <ol id="media-index-failures" class="media-index-failures" aria-label="Indexing failures"></ol>
-      </section>
       <div id="files" class="files-list" aria-label="Media files"></div>
     </section>
-    <section class="panel cache-panel" aria-label="Cache tasks">
+    <section id="cache-panel" class="panel cache-panel" aria-label="Cache tasks">
       <div class="section-heading">
         <div>
           <span class="eyebrow">Generated</span>
           <h2>Cache folders <span id="cache-count" class="count-badge">0</span></h2>
         </div>
-        <button id="cache-refresh" type="button">Refresh</button>
+        <div class="cache-heading-actions">
+          <label class="cache-size-control">Size <input id="cache-size" type="range" min="20" max="50" step="5" value="30" aria-label="Cache panel size percentage" /></label>
+          <button id="cache-refresh" type="button">Refresh</button>
+        </div>
       </div>
       <p id="cache-resources" class="cache-summary"></p>
       <p class="cache-hint">Worker permits, not CPU usage or browser decoding.</p>
