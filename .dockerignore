@@ -1,6 +1,7 @@
 target
 node_modules
 frontend/dist
+anime-tool
 .playwright-mcp
 .git
 .env

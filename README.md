@@ -30,7 +30,16 @@ Run `docker compose up -d --build`. Only `/media` is bind-mounted. Recreating th
 
 ## Ownership and database
 
-`anime-tool` owns media path discovery, full SHA-256 indexing, episode identification, and danmaku synchronization. Run its path and media indexing commands before expecting files to appear here. Anime Server does not scan or hash media and does not call DandanPlay.
+The bundled [`anime-tool`](anime-tool/README.md) owns media path discovery, full SHA-256 indexing, episode identification, and danmaku synchronization. Run its path and media indexing commands before expecting files to appear here. Anime Server does not scan or hash media and does not call DandanPlay.
+
+The tool remains a separate Cargo project with its own lockfile and commands. From the repository root, set `MEDIA_FOLDERS` and the shared PostgreSQL variables in `.env`, then run:
+
+```sh
+cargo run --manifest-path anime-tool/Cargo.toml --bin path -- qb
+cargo run --manifest-path anime-tool/Cargo.toml --bin media -- qb
+```
+
+The tool's `MEDIA_FOLDERS` entry for `qb` must refer to the same host media directory mounted as `MEDIA_DIR`, and `MEDIA_FOLDER_ID` must be `qb`. Replace `qb` consistently when using another folder ID. These commands modify the database; `path` also removes stale paths for the selected folder, so verify the directory and mount before running it. Tool commands read `.env` from the current working directory, not from the manifest directory. See the [tool command reference](anime-tool/docs/bin-programs.md) and [media configuration](anime-tool/docs/bin/media.md) for all settings.
 
 Anime Server reads `public.path`, `public.path_file`, `public.media_file`, and `public.dandanplay_danmaku`. It updates only `watch_position` and the video, audio, and subtitle stream indexes in `media_file`. Episode IDs are read-only. The service performs no DDL or schema migration. See [database access](documents/database.md).
 
@@ -48,6 +57,7 @@ backend/src/       Rust API, PostgreSQL repository, playback and cache services
 backend/tests/     Rust unit-test modules and generated media fixtures
 frontend/src/      TypeScript player, danmaku renderer, media and cache controls
 documents/         API, database, architecture, development, and UI notes
+anime-tool/        Media indexing, data synchronization, tools and documentation
 ```
 
 ## Documentation

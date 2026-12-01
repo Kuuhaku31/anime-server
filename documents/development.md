@@ -41,7 +41,9 @@ docker compose ps
 curl http://127.0.0.1:${PORT}/health
 ```
 
-`anime-tool` must populate the configured folder and media index before the browser list can return files. It also owns episode matching and danmaku ingestion. Anime Server startup performs only read-only schema validation.
+The bundled [anime-tool](../anime-tool/README.md) must populate the configured folder and media index before the browser list can return files. It also owns episode matching and danmaku ingestion. Anime Server startup performs only read-only schema validation. The tool runs separately from the service container and has its own Cargo manifest and lockfile.
+
+From the repository root, configure the shared PostgreSQL variables and set `MEDIA_FOLDERS` to a JSON object mapping the `MEDIA_FOLDER_ID` to the same host directory as `MEDIA_DIR`, then run `cargo run --manifest-path anime-tool/Cargo.toml --bin path -- <folder_id>` followed by `cargo run --manifest-path anime-tool/Cargo.toml --bin media -- <folder_id>`. These commands write to PostgreSQL, and `path` deletes stale paths in the selected folder; confirm that the mount and ID are correct before running them. Tool commands read `.env` from the current working directory. See the [tool command reference](../anime-tool/docs/bin-programs.md) for authentication and other commands.
 
 Recreating the container preserves the named volume. `docker compose down -v` removes named volumes and therefore deletes all HLS caches.
 
