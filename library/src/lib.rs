@@ -10,6 +10,7 @@ pub mod cli;
 pub mod config;
 pub mod danmaku;
 pub mod media;
+pub mod mikan;
 pub mod prepare;
 
 // Markdown/JSON 共通工具库, 供各个命令行程序复用.
@@ -23,3 +24,4 @@ pub mod postgres;
 pub mod kg;
 
 pub mod dandanplay;
+pub mod utils;

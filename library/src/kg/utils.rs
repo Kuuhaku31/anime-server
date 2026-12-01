@@ -34,6 +34,7 @@ macro_rules! sql {
     };
 }
 use crate::dandanplay::DdpApiClient;
+use crate::mikan::MikanConfig;
 pub use crate::sql;
 
 /// bgm 和 mikan 共用的进度条样式.
@@ -62,13 +63,6 @@ pub struct BgmConfig {
     pub api_base: String,  // Bangumi API 基础地址, 不含末尾斜杠.
     pub timeout: Duration, // 单次 HTTP 请求的超时时间.
     pub delay: Duration,   // 两次 API 请求之间的等待时间.
-}
-
-/// 蜜柑请求配置, 数据库使用同项目的 PG_* 环境变量.
-pub struct MikanConfig {
-    pub rss_base: Url,     // RSS 接口地址.
-    pub timeout: Duration, // 单次请求的超时.
-    pub delay: Duration,   // 相邻订阅请求之间的等待时间.
 }
 
 impl EnvConfig {
