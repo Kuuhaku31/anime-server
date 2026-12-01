@@ -17,4 +17,5 @@
 - [Torrent 表结构](torrent-schema.md)
 - [Bangumi 表结构](bangumi-schema.md)
 - [Dandanplay 表结构](dandanplay-schema.md)
-- [view_watch 页面部署和使用](../../view_watch.md)
+- [服务构建与部署](../../service-deployment.md)
+- [view_watch 页面使用](../../view_watch.md)

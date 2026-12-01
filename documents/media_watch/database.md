@@ -54,8 +54,5 @@ Danmaku reads select `appear_time`, `mode`, `color`, `user_id`, `cid`, and `cont
 
 Anime Server must not issue `INSERT`, `DELETE`, `TRUNCATE`, DDL, grants, schema migrations, `COPY`, or maintenance commands. It must not update episode IDs or indexing fields, and it must not repair orphan rows. `anime-tool` is the index and danmaku data owner.
 
-## Recommended runtime permissions
-
-The shared account also serves tools and PostgREST, so its effective permissions must cover their requirements as well as `CONNECT`, schema `USAGE`, `SELECT` on the four tables above, and updates to playback settings. Review the shared-account risks and role switching in the [environment reference](../environment.md). Do not grant unnecessary permissions.
-
-Never use production credentials for write tests. Run database integration checks only against a disposable PostgreSQL instance or isolated test database.
+Runtime permissions and shared-account risks are covered in the
+[service deployment guide](../service-deployment.md#数据库权限和迁移).

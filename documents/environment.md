@@ -1,26 +1,9 @@
 # 环境变量配置
 
 项目唯一的配置示例是 [`examples/.env.example`](../examples/.env.example).
-从仓库根目录复制为 `.env` 并按实际环境修改, 不要提交真实凭据.
 表中数值范围均包含端点, `-` 表示没有默认值.
-
-```sh
-cp examples/.env.example .env
-```
-
-将 Compose 示例复制到根目录, 然后手动配置媒体挂载:
-
-```sh
-cp examples/compose.yml compose.yml
-```
-
-根目录的 `compose.yml` 由用户维护, 不纳入版本控制. Docker Compose
-自动读取根目录 `.env`, 进程环境变量优先. 独立运行
-`servers/view_watch/docker-compose.yml` 时, 从根目录显式指定同一文件:
-
-```sh
-docker compose --env-file .env -f servers/view_watch/docker-compose.yml up -d --build
-```
+服务构建, 部署和配置文件准备见[服务部署文档](service-deployment.md).
+Docker Compose 读取根目录 `.env`, 进程环境变量优先.
 
 工具在当前工作目录查找 `.env`, 已设置的进程环境变量优先; 因此建议从
 仓库根目录运行. 不同工具只校验自己使用的变量.
@@ -30,39 +13,33 @@ docker compose --env-file .env -f servers/view_watch/docker-compose.yml up -d --
 
 ## 端口和媒体目录
 
-| 变量 | 使用方 | 默认值 | 格式和含义 |
-| --- | --- | --- | --- |
-| `MEDIA_WATCH_PORT` | 根 Compose | - | 必填, 宿主机 TCP 端口, 映射 media_watch 的 `8080`. |
-| `VIEW_WATCH_PORT` | 两份 Compose | `56082` | 宿主机 TCP 端口, 映射 view_watch 的 `8080`. |
-| `FOLDER_IDS` | media_watch, `path`, `media`, `qb` | - | 非空 JSON 对象, 将 folder ID 映射到宿主机绝对目录. ID 为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`. |
+| 变量               | 使用方                             | 默认值  | 格式和含义                                                                                        |
+| ------------------ | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `MEDIA_WATCH_PORT` | 根 Compose                         | -       | 必填, 宿主机 TCP 端口, 映射 media_watch 的 `8080`.                                                |
+| `VIEW_WATCH_PORT`  | 两份 Compose                       | `56082` | 宿主机 TCP 端口, 映射 view_watch 的 `8080`.                                                       |
+| `FOLDER_IDS`       | media_watch, `path`, `media`, `qb` | -       | 非空 JSON 对象, 将 folder ID 映射到宿主机绝对目录. ID 为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`. |
 
 例如 `FOLDER_IDS='{"qb":"/srv/videos","archive":"/srv/archive"}'`.
-必须在 `compose.yml` 中为每个 ID 手动配置与该对象相同的宿主机源目录,
-只读挂载到 `/media/<folder_id>`. 删除或增加 ID 时, 必须同时修改挂载.
-播放器仅授权访问配置的 ID, 但不会自动生成或检查挂载与 `.env` 的对应关系.
-示例使用 `create_host_path: false`, 目录不存在时 Docker 不会自动创建.
-映射路径不能包含 `.` 或 `..` 路径段, 并须能被工具运行环境和 Docker daemon
-访问. 远程 daemon 和跨平台环境下相同路径可能指向不同位置.
-Compose 文件中的字面 `$` 必须写成 `$$`; 请按 YAML 和 `.env` 语法处理其他特殊字符.
+服务的媒体挂载必须与此映射一致, 具体配置见[服务部署文档](service-deployment.md).
 
 ## PostgreSQL
 
-| 变量                 | 使用方                         | 默认值              | 格式和含义                                                             |
-| -------------------- | ------------------------------ | ------------------- | ---------------------------------------------------------------------- |
-| `PG_HOST`            | 两服务和 PostgreSQL 工具       | -                   | 数据库主机名或 IP.                                                     |
-| `PG_PORT`            | 两服务和 PostgreSQL 工具       | 驱动默认端口 `5432` | `1..65535` 的整数; 两份 Compose 必填.                                  |
-| `PG_USER`            | 两服务和 PostgreSQL 工具       | -                   | 共享数据库用户名.                                                      |
-| `PG_PASSWORD`        | 两服务和 PostgreSQL 工具       | -                   | 共享数据库密码.                                                        |
-| `PG_DB`              | 两服务和 PostgreSQL 工具       | -                   | 所有数据库工具和服务使用的数据库名.                                    |
-| `PGRST_DB_SCHEMAS`   | 两份 Compose 的 PostgREST      | `public`            | 逗号分隔的数据库 schema 名称.                                          |
-| `PGRST_DB_ANON_ROLE` | 两份 Compose 的 PostgREST      | `watch_user`        | 匿名请求使用的数据库角色.                                              |
+| 变量                 | 使用方                    | 默认值              | 格式和含义                            |
+| -------------------- | ------------------------- | ------------------- | ------------------------------------- |
+| `PG_HOST`            | 两服务和 PostgreSQL 工具  | -                   | 数据库主机名或 IP.                    |
+| `PG_PORT`            | 两服务和 PostgreSQL 工具  | 驱动默认端口 `5432` | `1..65535` 的整数; 两份 Compose 必填. |
+| `PG_USER`            | 两服务和 PostgreSQL 工具  | -                   | 共享数据库用户名.                     |
+| `PG_PASSWORD`        | 两服务和 PostgreSQL 工具  | -                   | 共享数据库密码.                       |
+| `PG_DB`              | 两服务和 PostgreSQL 工具  | -                   | 所有数据库工具和服务使用的数据库名.   |
+| `PGRST_DB_SCHEMAS`   | 两份 Compose 的 PostgREST | `public`            | 逗号分隔的数据库 schema 名称.         |
+| `PGRST_DB_ANON_ROLE` | 两份 Compose 的 PostgREST | `watch_user`        | 匿名请求使用的数据库角色.             |
 
 `PG_HOST` 必须同时能从容器和运行工具的主机访问. 容器中的 `127.0.0.1`
 指容器自身, 不代表宿主机. Compose 将这些字段映射到 PostgREST 的 libpq
 环境变量, 不拼接数据库 URI. 使用共享账号增加权限范围及凭据泄露影响;
 管理员应审核账号及其继承权限, 只授予所需权限, 并确认该账号允许
 切换到 `PGRST_DB_ANON_ROLE`. 不要使用管理员账号作为匿名角色.
-PostgREST 的匿名角色权限仍需单独审查, 参考 [view_watch 部署](view_watch.md).
+PostgREST 的匿名角色权限仍需单独审查, 参考[服务部署文档](service-deployment.md#数据库权限和迁移).
 PostgREST 内部端口固定为 `3000`, Compose 设置的 `PGRST_SERVER_PORT`
 不是用户配置项, 且不发布到宿主机.
 
@@ -75,18 +52,18 @@ PostgREST 内部端口固定为 `3000`, Compose 设置的 `PGRST_SERVER_PORT`
 
 ## media_watch 运行设置
 
-| 变量                           | 默认值 | 格式和含义                                        |
-| ------------------------------ | ------ | ------------------------------------------------- |
-| `MEDIA_WATCH_MAX_PROCESSES`                | `2`    | 整数 `2..16`, 媒体子进程总预算. |
-| `MEDIA_WATCH_FFMPEG_THREADS`               | `2`    | 整数 `1..32`, 每个编码任务的基础线程数. |
+| 变量                                       | 默认值 | 格式和含义                                                |
+| ------------------------------------------ | ------ | --------------------------------------------------------- |
+| `MEDIA_WATCH_MAX_PROCESSES`                | `2`    | 整数 `2..16`, 媒体子进程总预算.                           |
+| `MEDIA_WATCH_FFMPEG_THREADS`               | `2`    | 整数 `1..32`, 每个编码任务的基础线程数.                   |
 | `MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS`     | `16`   | 整数, 不小于 `MEDIA_WATCH_FFMPEG_THREADS` 且不大于 `256`. |
-| `MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS`      | `90`   | 整数秒 `10..600`, 媒体子进程启动超时. |
-| `MEDIA_WATCH_DANMAKU_ENABLED`              | `true` | `true` 或 `false`, 弹幕默认可见性. |
-| `MEDIA_WATCH_DANMAKU_FONT_SIZE`            | `28`   | 有限数字 `12..72`, CSS 像素. |
-| `MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH`        | `1.5`  | 有限数字 `0..6`, 描边宽度. |
-| `MEDIA_WATCH_DANMAKU_OPACITY`              | `0.9`  | 有限数字 `0.1..1`, 不透明度. |
-| `MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT` | `75`   | 有限数字 `10..100`, 滚动弹幕使用的画面高度百分比. |
-| `MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS`  | `0`    | 有限数字 `-120..120`, 播放时间偏移秒数. |
+| `MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS`      | `90`   | 整数秒 `10..600`, 媒体子进程启动超时.                     |
+| `MEDIA_WATCH_DANMAKU_ENABLED`              | `true` | `true` 或 `false`, 弹幕默认可见性.                        |
+| `MEDIA_WATCH_DANMAKU_FONT_SIZE`            | `28`   | 有限数字 `12..72`, CSS 像素.                              |
+| `MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH`        | `1.5`  | 有限数字 `0..6`, 描边宽度.                                |
+| `MEDIA_WATCH_DANMAKU_OPACITY`              | `0.9`  | 有限数字 `0.1..1`, 不透明度.                              |
+| `MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT` | `75`   | 有限数字 `10..100`, 滚动弹幕使用的画面高度百分比.         |
+| `MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS`  | `0`    | 有限数字 `-120..120`, 播放时间偏移秒数.                   |
 
 页面始终使用深色主题; `/api/config` 保留 `default_dark_mode: true`.
 缺少必填值或值不符合范围时服务启动失败. Compose 对未设置或空的可选项

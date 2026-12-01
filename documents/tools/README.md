@@ -11,7 +11,8 @@
 - qBittorrent 同步: [qb](docs/bin/qb.md)
 - [逻辑路径数据库架构](docs/database-path-migration.md)
 - [弹幕播放与渲染](docs/danmaku.md), [ODS 导入](docs/ods2pg.md), [Markdown 和 JSON 工具](docs/md-tools.md)
-- [view_watch 页面部署与使用](../view_watch.md)
+- [服务构建与部署](../service-deployment.md)
+- [view_watch 页面使用](../view_watch.md)
 
 通过 Cargo 运行命令:
 
