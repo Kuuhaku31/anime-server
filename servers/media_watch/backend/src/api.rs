@@ -9,6 +9,7 @@ use axum::{
     http::{header, HeaderValue, StatusCode}, response::{IntoResponse, Response},
     routing::{delete, get, post, put}, Json, Router,
 };
+use anime_tool::danmaku::DanmakuComment;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tower_http::services::ServeFile;
@@ -16,7 +17,6 @@ use tower_http::services::ServeFile;
 use crate::{
     cache::CacheSnapshot, config::DanmakuSettings, constants::CACHE_VERSION, db::DatabaseManager, models::{
         CacheSpec,
-        DanmakuComment,
         MediaConfigs,
         MediaMetadata,
         PlaybackQuery,
@@ -401,9 +401,27 @@ async fn load_danmaku(Path(episode_id): Path<i64>) -> Result<LoadDanmakuResponse
     if episode_id <= 0 {
         return Err(ApiError::bad("episode_id must be a positive integer"));
     }
-    services::database().danmaku(episode_id).await
-        .map(Json)
-        .map_err(ApiError::internal)
+    load_danmaku_from_database(episode_id).await.map(Json)
+}
+
+/// 在线程池中通过共享库读取并校验数据库弹幕.
+async fn load_danmaku_from_database(episode_id: i64) -> Result<Vec<DanmakuComment>, ApiError> {
+    let episode_id = u64::try_from(episode_id)
+        .map_err(|_| ApiError::bad("episode_id must be a positive integer"))?;
+    let config = services::config().postgres.clone();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<DanmakuComment>> {
+        let mut db = anime_tool::kg::utils::connect_postgres(
+            &config.host,
+            Some(config.port),
+            &config.username,
+            &config.password,
+            &config.database,
+        )?;
+        anime_tool::danmaku::load_danmaku(&mut db, episode_id)
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(ApiError::internal)
 }
 
 /// 获取已授权剧集的完整弹幕, 事务写入后重新查询数据库返回.
@@ -414,19 +432,21 @@ async fn refresh_danmaku(Path(episode_id): Path<i64>) -> Result<LoadDanmakuRespo
     if !services::database().has_episode(episode_id).await.map_err(ApiError::internal)? {
         return Err(ApiError::missing("episode is not associated with an authorized media file"));
     }
+    let sync_episode_id = u64::try_from(episode_id)
+        .map_err(|_| ApiError::bad("episode_id must be a positive safe integer"))?;
     let config = services::config().postgres.clone();
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         let client = ddp_client()?;
         let mut db = anime_tool::kg::utils::connect_postgres(
             &config.host, Some(config.port), &config.username, &config.password, &config.database,
         )?;
-        anime_tool::kg::ddp_danmaku::sync_episode(&client, &mut db, episode_id)?;
+        anime_tool::kg::ddp_danmaku::sync_episode(&client, &mut db, sync_episode_id)?;
         Ok(())
     }).await.map_err(ApiError::internal)?.map_err(|error| {
         tracing::warn!(error = %error, "Dandanplay danmaku synchronization failed");
         ApiError::media("Dandanplay danmaku synchronization failed; check server configuration and logs")
     })?;
-    services::database().danmaku(episode_id).await.map(Json).map_err(ApiError::internal)
+    load_danmaku_from_database(episode_id).await.map(Json)
 }
 
 

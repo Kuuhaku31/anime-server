@@ -7,7 +7,7 @@ cargo run --bin <命令> -- <参数>
 ```
 
 使用 `-h` 或 `--help` 查看命令参数. 环境变量和默认值见
-[环境变量参考](../../environment.md).
+[环境变量参考](../environment.md).
 
 ## 数据库和目录操作
 
@@ -35,6 +35,7 @@ cargo run --bin <命令> -- <参数>
 | `ddp-pkg` | 同步指定 Dandanplay 动画和剧集. |
 | `ddp-anime` | 获取并缓存 Dandanplay 动画 JSON. |
 | `ddp-danmaku` | 获取并缓存 Dandanplay 弹幕 JSON. |
+| `ddp-danmaku-fetch-json` | 获取指定剧集的原始弹幕 JSON 并保存到指定文件. |
 | `ddp-danmaku-db` | 获取单集弹幕并写入 PostgreSQL. |
 | `ddp-match` | 按文件大小和前缀哈希请求 Dandanplay 匹配. |
 | `media-identify` | 对数据库中尚未识别的媒体执行 Dandanplay 哈希匹配. |
@@ -68,7 +69,7 @@ Dandanplay 参数优先级, 缓存结构和配置文件见
 多数 Rust 工具从当前工作目录读取 `.env`, 进程环境变量优先.
 不同命令仅校验自身使用的配置. 数据库连接使用 PostgreSQL 驱动 `NoTls`.
 Dandanplay 凭据,缓存目录, API 地址和 qBittorrent 连接参数见
-[环境变量参考](../../environment.md).
+[环境变量参考](../environment.md).
 
 ## SQL 文件
 

@@ -8,6 +8,7 @@ pub mod ass_merge;
 pub mod cache;
 pub mod cli;
 pub mod config;
+pub mod danmaku;
 pub mod media;
 pub mod prepare;
 

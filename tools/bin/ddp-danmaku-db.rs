@@ -31,13 +31,14 @@ fn run() -> Result<()> {
     if cli.ddp_epi_id <= 0 {
         bail!("ddp_epi_id 必须是正的 int64");
     }
+    let episode_id = u64::try_from(cli.ddp_epi_id)?;
     let env = utils::EnvConfig::load(false)?;
     let mut db = env.connect_configured()?;
     let ddp_config = env.ddp()?;
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
     let client = utils::DdpApiClient::new(appid, appsecret, ddp_config.timeout, &ddp_config.api_base)?;
-    let count = ddp_danmaku::sync_episode(&client, &mut db, cli.ddp_epi_id)?;
+    let count = ddp_danmaku::sync_episode(&client, &mut db, episode_id)?;
     println!("剧集 {} 弹幕同步完成, 写入或更新 {count} 条", cli.ddp_epi_id);
     Ok(())
 }

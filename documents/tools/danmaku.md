@@ -1,8 +1,17 @@
 # Dandanplay 缓存和 ASS 渲染
 
 `ddp-anime`, `ddp-danmaku` 和 `ddp-match` 获取 Dandanplay 数据并保存原始 JSON.
+`ddp-danmaku-fetch-json` 按剧集 ID 请求弹幕 API, 将原始响应正文写入指定文件,
+不会经由缓存命名规则重命名输出文件.
 `render-ass` 将已缓存的弹幕渲染为 ASS, 不需要访问 API.
 参数和环境配置见[命令速查](bin-programs.md#bangumi-和-dandanplay).
+
+```sh
+cargo run --bin ddp-danmaku-fetch-json -- <ddp-epi-id> <output-file>
+```
+
+输出目录不存在时会自动创建. Dandanplay 认证信息使用通用 CLI 配置,
+参数形式与[命令速查](bin-programs.md#配置约定)一致.
 
 ## 缓存目录
 

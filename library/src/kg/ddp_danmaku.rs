@@ -2,137 +2,135 @@
 // library/src/kg/ddp_danmaku.rs
 // 共享单集 Dandanplay 弹幕解析和 PostgreSQL 事务同步.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
 use postgres::Client;
 use serde_json::Value;
 
+use crate::danmaku::{self, DANMAKU_COMMENT_MODE_DEFAULT, DanmakuComment, DdpEpiId};
+
 use super::utils;
 
-/// 按正整数剧集 ID 请求完整弹幕并事务 upsert, 不要求本地已有剧集元数据.
-pub fn sync_episode(client: &utils::DdpApiClient, db: &mut Client, episode_id: i64) -> Result<u64> {
-    if episode_id <= 0 {
-        bail!("ddp_epi_id 必须是正的 int64");
-    }
-    let body = client.danmaku(episode_id, 0)
-        .with_context(|| format!("获取剧集 {episode_id} 的弹幕失败"))?;
-    let comments = parse_response(&body)?;
-    save_comments(db, episode_id, &comments)
-}
+type DanmakuCommentDTO = (DanmakuComment, Option<String>); // 包含 DanmakuComment 和原始 p 字段的可选字符串
 
-/// 一个已解析并可写入数据库的 Dandanplay 弹幕.
-struct Danmaku {
-    /// Dandanplay 弹幕 ID.
-    cid: i64,
-    /// 弹幕出现时间, 秒.
-    appear_time: Option<f64>,
-    /// 弹幕模式, 默认滚动.
-    mode: i16,
-    /// RGB 颜色, 默认白色.
-    color: i32,
-    /// API 提供的用户 ID 文本.
-    user_id: Option<String>,
-    /// 弹幕正文.
-    content: Option<String>,
-    /// API 原始参数字符串.
-    raw_p: Option<String>,
+
+/// 按正整数剧集 ID 请求完整弹幕并事务 upsert, 不要求本地已有剧集元数据.
+pub fn sync_episode(client: &utils::DdpApiClient, db: &mut Client, episode_id: DdpEpiId) -> Result<u64> {
+    let body = client.danmaku(episode_id, 0).with_context(|| format!("获取剧集 {episode_id} 的弹幕失败"))?;
+    let comments = parse_response(&body)?;
+    upsert_comments_to_db(db, episode_id, &comments)
 }
 
 /// 校验 API 数量和弹幕 ID, 无效 p 字段使用默认模式和颜色.
-fn parse_response(body: &str) -> Result<Vec<Danmaku>> {
+/// 输入 Dandanplay 弹幕 API 响应的 JSON 字符串.
+/// 输出 包含 DanmakuComment 和原始 p 字段的元组列表.
+fn parse_response(body: &str) -> Result<Vec<DanmakuCommentDTO>> {
+
+    // 解析 JSON 响应为 Value 对象.
     let response: Value = serde_json::from_str(body).context("解析 Dandanplay 弹幕 JSON 失败")?;
     let object = response.as_object().context("Dandanplay 弹幕响应必须是 JSON 对象")?;
     if object.get("success").and_then(Value::as_bool) == Some(false)
-        || object.get("errorCode").is_some_and(|value| value.as_i64() != Some(0))
-    {
-        bail!("Dandanplay 弹幕 API 返回失败");
-    }
-    let count = object.get("count").and_then(Value::as_i64)
-        .filter(|count| *count >= 0)
-        .context("弹幕响应 count 必须是非负整数")?;
+    || object.get("errorCode").is_some_and(|v| v.as_i64() != Some(0))
+    { bail!("Dandanplay 弹幕 API 返回失败"); }
+
+    // 提取 comments 数组, 如果不存在或为 null 则视为空数组.
     let values = match object.get("comments") {
         None | Some(Value::Null) => &[][..],
         Some(Value::Array(comments)) => comments.as_slice(),
         Some(value) => bail!("弹幕响应 comments 必须是数组或 null, 实际为 {value}"),
     };
-    if count != values.len() as i64 {
-        bail!("弹幕响应 count 为 {count}, comments 数量为 {}", values.len());
+
+    // 遍历 comments 数组, 解析每条弹幕的参数, 并去重
+    let mut seen: HashMap<u64, DanmakuCommentDTO> = HashMap::with_capacity(values.len());
+    for (index, value) in values.iter().enumerate() {
+
+        let comment    = value.as_object().with_context(|| format!("comments[{index}] 必须是对象"))?;
+        let comment_id = utils::required_i64(comment.get("cid"), &format!("comments[{index}].cid"))?;
+        let comment_id = u64::try_from(comment_id).with_context(|| format!("comments[{index}].cid 不能为负数"))?;
+
+        // 尝试插入到 seen 集合, 如果已经存在则跳过
+        if seen.contains_key(&comment_id) { continue }
+
+        // 提取原始 p 字段和弹幕内容.
+        let raw_p_str = match comment.get("p") { Some(Value::String(v)) => Some(v.clone()), _ => None };
+        let content   = match comment.get("m") { Some(Value::String(v)) => Some(v.clone()), _ => None };
+
+        // 解析弹幕参数, 无效时使用默认值.
+        let (appear_time, mode, color, sender_id) =raw_p_str.as_deref()
+        .and_then(|value| {
+
+            // 必须恰好包含四个字段.
+            let mut parts = value.split(',');
+            let (time, mode, color, sender) =
+            (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            if parts.next().is_some() { return None }
+
+            // 解析时间, 模式, 颜色, 发送者 ID
+            let time = time.parse::<f64>().ok();
+            let mode = mode.parse::<u8>().ok().unwrap_or(DANMAKU_COMMENT_MODE_DEFAULT);
+            let color = if let Some(color) = color.parse::<i32>().ok() {
+               [(color >> 16) as u8, (color >> 8) as u8, color as u8]
+            }
+            else { [255; 3] };
+            // 如果 sender 为空字符串, 则视为 None
+            let sender = if sender.is_empty() { None } else { Some(sender.to_owned()) };
+
+            Some((time, mode, color, sender))
+        })
+        .unwrap_or((None, DANMAKU_COMMENT_MODE_DEFAULT, [255; 3], None));
+
+        let comment = DanmakuComment { comment_id, appear_time, mode, color, sender_id, content };
+        seen.insert(comment_id, (comment, raw_p_str));
     }
 
-    let mut seen = HashSet::with_capacity(values.len());
-    values.iter().enumerate().map(|(index, value)| {
-        let comment = value.as_object()
-            .with_context(|| format!("comments[{index}] 必须是对象"))?;
-        let cid = utils::required_i64(comment.get("cid"), &format!("comments[{index}].cid"))?;
-        if !seen.insert(cid) {
-            bail!("弹幕响应包含重复 cid: {cid}");
-        }
-        let raw_p = optional_comment_string(comment.get("p"), "p", index)?;
-        let content = optional_comment_string(comment.get("m"), "m", index)?;
-        let (appear_time, mode, color, user_id) = parse_parameters(raw_p.as_deref());
-        Ok(Danmaku { cid, appear_time, mode, color, user_id, content, raw_p })
-    }).collect()
+    // 把 seen 转换为 Vec<DanmakuCommentDTO>
+    Ok(seen.into_iter().map(|(_, dto)| dto).collect::<Vec<DanmakuCommentDTO>>())
 }
 
-/// 读取可空 API 字符串, 错误类型不得静默转换.
-fn optional_comment_string(value: Option<&Value>, key: &str, index: usize) -> Result<Option<String>> {
-    match value {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(value) => bail!("comments[{index}].{key} 必须是字符串或 null, 实际为 {value}"),
-    }
-}
-
-/// 解析 API p 字段, 无效时保留原始字符串并使用数据库默认值.
-fn parse_parameters(raw_p: Option<&str>) -> (Option<f64>, i16, i32, Option<String>) {
-    let Some(value) = raw_p else {
-        return (None, 1, 16777215, None);
-    };
-    let parts = value.split(',').collect::<Vec<_>>();
-    if parts.len() != 4 {
-        return (None, 1, 16777215, None);
-    }
-    let Ok(appear_time) = parts[0].parse::<f64>() else {
-        return (None, 1, 16777215, None);
-    };
-    let Ok(mode) = parts[1].parse::<i16>() else {
-        return (None, 1, 16777215, None);
-    };
-    let Ok(color) = parts[2].parse::<i32>() else {
-        return (None, 1, 16777215, None);
-    };
-    if !appear_time.is_finite()
-        || appear_time < 0.0
-        || !matches!(mode, 1 | 4 | 5)
-        || !(0..=16777215).contains(&color)
-    {
-        return (None, 1, 16777215, None);
-    }
-    (Some(appear_time), mode, color, Some(parts[3].to_owned()))
-}
 
 /// 在单集事务中保存全部弹幕, 保留未被本次 API 返回的历史行.
-fn save_comments(db: &mut Client, episode_id: i64, comments: &[Danmaku]) -> Result<u64> {
-    if comments.is_empty() {
-        return Ok(0);
-    }
+fn upsert_comments_to_db(
+    db:         &mut Client,          // 数据库客户端
+    episode_id: DdpEpiId,             // 剧集 ID
+    comments:   &[DanmakuCommentDTO]  // 弹幕列表
+) -> Result<u64> {
+
+    if comments.is_empty() { return Ok(0) }
+
     let mut transaction = db.transaction().context("开始弹幕同步事务失败")?;
-    let statement = transaction.prepare(utils::sql!("ddp/upsert_danmaku.sql"))
-        .context("准备弹幕 upsert 失败")?;
+    let statement = transaction.prepare(utils::sql!("ddp/upsert_danmaku.sql")).context("准备弹幕 upsert 失败")?;
+
+    // 遍历每条弹幕, 执行 upsert 操作
     let mut affected = 0u64;
-    for comment in comments {
-        affected += transaction.execute(&statement, &[
-            &episode_id,
-            &comment.cid,
-            &comment.appear_time,
-            &comment.mode,
-            &comment.color,
-            &comment.user_id,
-            &comment.content,
-            &comment.raw_p,
-        ]).with_context(|| format!("写入弹幕 {} 失败", comment.cid))?;
+    for (comment, raw_p) in comments {
+
+        let epi_id = episode_id as i64;
+        let cid = match i64::try_from(comment.comment_id) {
+            Ok(i) => i,
+            Err(_) => {
+                eprintln!("弹幕 ID {} 超出 PostgreSQL bigint 范围", comment.comment_id);
+                continue; // 单条转换失败, 不影响整体事务
+            }
+        };
+        let mode = i16::from(comment.mode);
+        let color = danmaku::color_to_i32(comment.color);
+
+        // 单条写入失败时返回错误, 整个事务回滚.
+        affected += transaction.execute(&statement,
+        &[
+            &epi_id,                // Dandanplay Episode ID
+            &cid,                   // 弹幕 ID
+            &comment.appear_time,   // 弹幕出现时间
+            &mode,                  // 弹幕模式
+            &color,                 // 弹幕颜色
+            &comment.sender_id,     // 弹幕发送者 ID
+            &comment.content,       // 弹幕正文
+            raw_p,                  // 原始弹幕参数字符串
+        ])
+        .with_context(|| format!("写入弹幕 {} 失败", comment.comment_id))?;
     }
+
     transaction.commit().context("提交弹幕同步事务失败")?;
     Ok(affected)
 }

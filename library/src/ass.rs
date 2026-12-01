@@ -7,6 +7,8 @@ use std::{cmp::Ordering, fmt::Write};
 use anyhow::Context;
 use serde_json::Value;
 
+use crate::danmaku::DanmakuComment;
+
 const PLAY_RES_X: i32 = 1920;
 const PLAY_RES_Y: i32 = 1080;
 const FIXED_DURATION: f64 = 5.0;
@@ -48,19 +50,6 @@ impl Default for AssSettings {
     }
 }
 
-/// 一条已从数据库或其他来源解析的 Dandanplay 弹幕.
-#[derive(Debug, Clone)]
-pub struct AssDanmaku {
-    /// 弹幕出现时间, 单位为秒.
-    pub time: f64,
-    /// 弹幕正文.
-    pub content: String,
-    /// Dandanplay 弹幕模式, 1 为滚动, 4 为底部, 5 为顶部.
-    pub mode: i32,
-    /// RGB 颜色整数.
-    pub color: i32,
-}
-
 /// 内部用于轨道分配的弹幕数据.
 #[derive(Debug, Clone)]
 struct Danmaku {
@@ -69,9 +58,9 @@ struct Danmaku {
     /// 弹幕正文.
     content: String,
     /// Dandanplay 弹幕模式.
-    mode: i32,
+    mode: u8,
     /// RGB 颜色整数.
-    color: i32,
+    color: u32,
 }
 
 /// ASS 中弹幕的位置类别.
@@ -108,13 +97,23 @@ pub fn render_from_json(body: &str, settings: &AssSettings) -> anyhow::Result<St
 
         let raw_time = parts[0].parse::<f64>().unwrap_or(0.0);
         let mode = parts[1].parse::<i32>().unwrap_or(1);
-        let color = parts[2].parse::<i32>().unwrap_or(0xFF_FF_FF);
+        let color = (parts[2].parse::<i32>().unwrap_or(0xFF_FF_FF) & 0x00FF_FFFF) as u32;
 
-        items.push(AssDanmaku {
-            time: raw_time,
-            content: content.to_owned(),
-            mode,
-            color: color & 0x00FF_FFFF,
+        items.push(DanmakuComment {
+            appear_time: Some(raw_time),
+            mode: u8::try_from(mode).unwrap_or(1),
+            color: [
+                ((color >> 16) & 0xFF) as u8,
+                ((color >> 8) & 0xFF) as u8,
+                (color & 0xFF) as u8,
+            ],
+            sender_id: parts.get(3).map(|sender| (*sender).to_owned()),
+            comment_id: comment.get("cid").and_then(|value| match value {
+                Value::Number(number) => number.as_u64(),
+                Value::String(value) => value.parse().ok(),
+                _ => None,
+            }).unwrap_or_default(),
+            content: Some(content.to_owned()),
         });
     }
 
@@ -122,7 +121,7 @@ pub fn render_from_json(body: &str, settings: &AssSettings) -> anyhow::Result<St
 }
 
 /// 将已解析弹幕按设置渲染为 ASS 字幕文本.
-pub fn render_danmaku(items: &[AssDanmaku], settings: &AssSettings) -> anyhow::Result<String> {
+pub fn render_danmaku(items: &[DanmakuComment], settings: &AssSettings) -> anyhow::Result<String> {
     let ass_font_size = resolve_font_size(settings.font_size);
     let lane_height = ((ass_font_size * 1.3).round() as i32).clamp(1, PLAY_RES_Y);
     let display_area = if settings.display_area.is_finite() {
@@ -139,12 +138,15 @@ pub fn render_danmaku(items: &[AssDanmaku], settings: &AssSettings) -> anyhow::R
     };
     let mut items = items.iter()
         .filter_map(|item| {
-            let time = item.time + settings.offset;
-            (time.is_finite() && time >= 0.0 && !item.content.is_empty()).then(|| Danmaku {
+            let time = item.appear_time? + settings.offset;
+            let content = item.content.as_deref().unwrap_or_default();
+            (time.is_finite() && time >= 0.0 && !content.is_empty()).then(|| Danmaku {
                 time,
-                content: item.content.clone(),
+                content: content.to_owned(),
                 mode: item.mode,
-                color: item.color & 0x00FF_FFFF,
+                color: (u32::from(item.color[0]) << 16)
+                    | (u32::from(item.color[1]) << 8)
+                    | u32::from(item.color[2]),
             })
         })
         .collect::<Vec<_>>();
@@ -254,7 +256,7 @@ fn resolve_font_size(input: f64) -> f64 {
 }
 
 /// 将 Dandanplay 模式映射为 ASS 弹幕位置类别.
-fn kind_from_mode(mode: i32) -> Kind {
+fn kind_from_mode(mode: u8) -> Kind {
     match mode {
         4 => Kind::Bottom,
         5 => Kind::Top,
@@ -334,7 +336,7 @@ fn alpha_hex(opacity: f64) -> String {
 }
 
 /// 将 RGB 颜色转换为 ASS BGR 颜色覆盖标签.
-fn color_override(rgb: i32) -> String {
+fn color_override(rgb: u32) -> String {
     let rgb = rgb & 0x00FF_FFFF;
 
     if rgb == 0x00FF_FFFF {
@@ -349,7 +351,7 @@ fn color_override(rgb: i32) -> String {
 }
 
 /// 为接近黑色的文字选择白色描边.
-fn outline_color_override(rgb: i32) -> &'static str {
+fn outline_color_override(rgb: u32) -> &'static str {
     let r = (rgb >> 16) & 0xFF;
     let g = (rgb >> 8) & 0xFF;
     let b = rgb & 0xFF;

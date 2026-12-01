@@ -15,17 +15,10 @@
 `PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB` 和可选 `PG_PORT`.
 样式和 MPV 配置也可通过下表的 `KG_PLAY_*` 环境变量提供.
 
-弹幕从 `public.dandanplay_danmaku` 按以下条件读取:
-
-```sql
-SELECT appear_time, mode, color, content
-FROM public.dandanplay_danmaku
-WHERE ddp_epi_id = $1
-ORDER BY appear_time NULLS LAST, cid;
-```
-
-出现时间为空, 正文为空或仅包含空白字符的记录不渲染. 没有可用弹幕时仍然
-启动 MPV 并播放媒体.
+弹幕通过 `anime-tool-library` 的 `DanmakuComment` 模型和 `load_danmaku` 函数
+从 PostgreSQL 读取. 共享查询位于 `library/sql/ddp/select_danmaku.sql`,
+按出现时间和 `cid` 稳定排序, 并过滤缺少出现时间的记录. 正文为空或仅包含空白字符的
+记录不渲染. 没有可用弹幕时仍然启动 MPV 并播放媒体.
 
 ## 用法
 

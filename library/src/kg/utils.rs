@@ -285,7 +285,7 @@ impl DdpApiClient {
     }
 
     /// 获取剧集弹幕, 默认同时请求第三方关联弹幕且不转换简繁体.
-    pub fn danmaku(&self, episode_id: i64, from: i64) -> Result<String> {
+    pub fn danmaku(&self, episode_id: u64, from: i64) -> Result<String> {
         let api_path = format!("/api/v2/comment/{episode_id}");
         let response = self.client
             .get(format!("{}{api_path}", self.api_base))

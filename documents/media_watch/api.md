@@ -130,7 +130,8 @@
 按出现时间和弹幕 ID 查询 PostgreSQL 中该剧集的弹幕并返回 JSON 数组.
 空结果返回 `[]`. 该查询不调用 Dandanplay, 也不读取本地 JSON 缓存.
 每项包含 `time`, `mode`, `color`, `sender`, `comment_id` 和 `content`;
-`comment_id` 使用文本保留大整数.
+`comment_id` 使用文本保留大整数. 服务通过 `anime-tool-library` 的共享加载函数读取
+数据, 并在线程池执行同步 PostgreSQL 查询.
 
 ### `POST /api/danmaku/{episode_id}/refresh`
 
@@ -139,12 +140,13 @@
 没有符合条件的媒体关联返回 `404`.
 
 服务使用 `ANIME_TOOL_APPID`, `ANIME_TOOL_APPSECRET`, `DANDANPLAY_API_BASE`
-和 `REQUEST_TIMEOUT` 获取完整响应, 校验后在一个事务中 upsert `(ddp_epi_id, cid)`.
+和 `REQUEST_TIMEOUT` 获取响应并在一个事务中 upsert `(ddp_epi_id, cid)`.
+同一响应中重复的 `cid` 保留首次出现的记录. 任一记录写入失败时整个事务回滚.
 数据库无需存在对应的本地剧集记录. 响应中未包含的弹幕记录保留;
 空响应不会删除已有数据.
 
 成功后服务重新查询数据库并返回与 GET 相同的数组.
-配置, 上游, 解析或写入失败返回 `422` 并记录日志; 写入失败会回滚.
+配置, 上游, 响应解析或事务失败返回 `422` 并记录日志; 事务失败会回滚.
 提交后的查询失败返回 `500`. 客户端断开连接不保证服务端任务取消.
 
 ## HLS 缓存和播放

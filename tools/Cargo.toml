@@ -66,6 +66,10 @@ name = "ddp-danmaku"
 path = "bin/ddp-danmaku.rs"
 
 [[bin]]
+name = "ddp-danmaku-fetch-json"
+path = "bin/ddp-danmaku-fetch-json.rs"
+
+[[bin]]
 name = "ddp-match"
 path = "bin/ddp-match.rs"
 

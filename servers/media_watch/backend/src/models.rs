@@ -87,25 +87,6 @@ pub(crate) struct MediaConfigs {
     /// 上次选择的可选字幕全局流索引.
     pub(crate) subtitle_stream_index: Option<i32>,
 }
-
-
-/// 描述可直接发送给浏览器的单条数据库弹幕.
-#[derive(Debug, Serialize)]
-pub(crate) struct DanmakuComment {
-    /// 弹幕应出现的有限非负播放秒数.
-    pub(crate) time: f64,
-    /// 数据库中的弹幕模式编号.
-    pub(crate) mode: u32,
-    /// 24 位 RGB 颜色值.
-    pub(crate) color: u32,
-    /// 弹幕发送者 ID, 缺失时为空字符串.
-    pub(crate) sender: String,
-    /// 弹幕 cid 的十进制文本表示.
-    pub(crate) comment_id: Option<String>,
-    /// 弹幕正文, 缺失时为空字符串.
-    pub(crate) content: String,
-}
-
 /// 按媒体路径请求构建缓存, 不向后端传递等待位置或编码参数.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

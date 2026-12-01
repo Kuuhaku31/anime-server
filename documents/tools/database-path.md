@@ -17,7 +17,7 @@ FOLDER_IDS='{"qb":"D:\\qb\\downloads","archive":"/mnt/archive/anime"}'
 
 ID 长度为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`.
 根目录必须为绝对路径. Linux/WSL 环境中 Windows 盘符路径使用 `/mnt/<drive>/...`.
-服务的 `/media` 挂载与 folder ID 配置见[环境变量](../../environment.md).
+服务的 `/media` 挂载与 folder ID 配置见[环境变量](../environment.md).
 
 ## 核心表
 
@@ -61,7 +61,7 @@ Torrent 文件哈希与逻辑路径哈希均不使用内容外键.
 `view_watch` 使用 folder ID 和逻辑相对路径标识文件.
 `view_watch_episode` 包含动画与剧集信息, 观看状态, 评分, 放送日期,
 ISO 星期和蜜柑订阅标题. 页面契约见
-[view_watch 页面说明](../../view_watch/README.md).
+[view_watch 页面说明](../view_watch/README.md).
 
 ## 命令职责
 

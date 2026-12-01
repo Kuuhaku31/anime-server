@@ -9,7 +9,7 @@ use sqlx::{postgres::{PgConnectOptions, PgPoolOptions, PgSslMode}, PgPool, Row};
 
 use crate::{
     config::PostgresConfig,
-    models::{DanmakuComment, MediaConfigs},
+    models::MediaConfigs,
 };
 
 /// 返回媒体列表中的内容身份, 容器路径, 文件大小, 观看配置和 episode ID.
@@ -266,39 +266,6 @@ impl DatabaseManager {
         .bind(&self.folder_id)
         .fetch_one(&self.pool)
         .await
-    }
-
-    /// 按 episode ID 读取可渲染弹幕并稳定按出现时间和 cid 排序.
-    pub(crate) async fn danmaku(
-        &self,
-        episode_id: i64,
-    ) -> Result<Vec<DanmakuComment>, sqlx::Error> {
-        sqlx::query(include_str!("../sql/danmaku.sql"))
-        .bind(episode_id)
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| {
-            let time: f64 = row.try_get("time")?;
-            let mode: i32 = row.try_get("mode")?;
-            let color: i32 = row.try_get("color")?;
-            if !time.is_finite() || time < 0.0 || mode < 0
-                || !(0..=0xFF_FFFF).contains(&color)
-            {
-                return Err(sqlx::Error::Protocol("invalid DandanPlay comment fields".to_owned()));
-            }
-            Ok(DanmakuComment {
-                time,
-                mode: u32::try_from(mode)
-                    .map_err(|error| sqlx::Error::Protocol(error.to_string()))?,
-                color: u32::try_from(color)
-                    .map_err(|error| sqlx::Error::Protocol(error.to_string()))?,
-                sender: row.try_get("sender")?,
-                comment_id: row.try_get("comment_id")?,
-                content: row.try_get("content")?,
-            })
-        })
-        .collect()
     }
 
     /// 校验源文件位于所属挂载目录内且大小同时符合两张索引表.

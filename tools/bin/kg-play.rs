@@ -15,9 +15,12 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use anime_tool::{ass::{AssDanmaku, AssSettings, render_danmaku}, kg::utils};
+use anime_tool::{
+    ass::{AssSettings, render_danmaku},
+    danmaku::{DanmakuComment, load_danmaku},
+    kg::utils,
+};
 use clap::{ArgAction, Parser};
-use postgres::Client;
 use serde_json::{Value, json};
 
 /// kg-play 的位置参数和启动样式选项.
@@ -168,7 +171,9 @@ fn run() -> Result<()> {
     let mut db = env
         .connect_configured()
         .context("连接 PostgreSQL 数据库失败")?;
-    let comments = load_danmaku(&mut db, cli.ddp_epi_id)?;
+    let episode_id = u64::try_from(cli.ddp_epi_id).context("ddp_epi_id 必须是正的 int64")?;
+    let mut comments = load_danmaku(&mut db, episode_id)?;
+    comments.retain(|comment| !comment.content.as_deref().unwrap_or_default().trim().is_empty());
     drop(db);
     if interrupted.load(Ordering::Relaxed) {
         return Ok(());
@@ -347,35 +352,6 @@ fn validate_range(name: &str, value: f64, minimum: f64, maximum: f64) -> Result<
         bail!("{name} 必须是 {minimum}..={maximum} 范围内的有限数字");
     }
     Ok(())
-}
-
-/// 查询指定剧集的弹幕并跳过时间或正文缺失的记录.
-fn load_danmaku(db: &mut Client, episode_id: i64) -> Result<Vec<AssDanmaku>> {
-    let rows = db
-        .query(
-            include_str!("../sql/kg-play/select_danmaku.sql"),
-            &[&episode_id],
-        )
-        .with_context(|| format!("查询剧集 {episode_id} 的数据库弹幕失败"))?;
-    let mut comments = Vec::with_capacity(rows.len());
-    for row in rows {
-        let Some(time) = row.get::<_, Option<f64>>(0) else {
-            continue;
-        };
-        let Some(content) = row.get::<_, Option<String>>(3) else {
-            continue;
-        };
-        if !time.is_finite() || content.trim().is_empty() {
-            continue;
-        }
-        comments.push(AssDanmaku {
-            time,
-            content,
-            mode: i32::from(row.get::<_, i16>(1)),
-            color: row.get::<_, i32>(2),
-        });
-    }
-    Ok(comments)
 }
 
 impl RuntimeFiles {
@@ -736,7 +712,7 @@ fn play_loop(
     runtime: &RuntimeFiles,
     ui: &mut DanmakuTrack,
     mut settings: PlaybackSettings,
-    comments: &[AssDanmaku],
+    comments: &[DanmakuComment],
     interrupted: &AtomicBool,
 ) -> Result<()> {
     let initial_settings = settings.clone();
@@ -938,7 +914,7 @@ fn reload_ass(
     runtime: &RuntimeFiles,
     ui: &mut DanmakuTrack,
     settings: &PlaybackSettings,
-    comments: &[AssDanmaku],
+    comments: &[DanmakuComment],
 ) -> Result<()> {
     ui.primary_subtitle_id = selected_primary_subtitle_id(client)?;
     let old_content = fs::read(&runtime.ass_path).context("读取旧 ASS 文件失败")?;

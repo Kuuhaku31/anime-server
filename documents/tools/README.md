@@ -10,9 +10,9 @@
 cargo run --bin <命令> -- <参数>
 ```
 
-完整命令列表见[命令速查](docs/bin-programs.md).
-path, media 和 qb 的详细用法分别见[path](docs/bin/path.md),
-[media](docs/bin/media.md) 和[qb](docs/bin/qb.md); 数据库字段见下方数据表文档.
+完整命令列表见[命令速查](bin-programs.md).
+path, media 和 qb 的详细用法分别见[path](bin/path.md),
+[media](bin/media.md) 和[qb](bin/qb.md); 数据库字段见下方数据表文档.
 运行会修改数据库的命令前, 先核对当前 `.env` 和 `PG_DB`.
 
 ## 数据库和 SQL
@@ -22,15 +22,15 @@ media_watch 服务 SQL 位于 `servers/media_watch/backend/sql/`.
 Rust 在编译时嵌入 SQL, 运行时无需单独部署这些文件.
 查询参数仍通过数据库驱动绑定.
 
-- [路径与媒体索引](docs/database-path.md)
-- [Bangumi 数据表](docs/bangumi-schema.md)
-- [Dandanplay 数据表](docs/dandanplay-schema.md)
-- [Torrent 数据表](docs/torrent-schema.md)
+- [路径与媒体索引](database-path.md)
+- [Bangumi 数据表](bangumi-schema.md)
+- [Dandanplay 数据表](dandanplay-schema.md)
+- [Torrent 数据表](torrent-schema.md)
 
 ## 工具说明
 
-- [Dandanplay 缓存和 ASS 渲染](docs/danmaku.md)
-- [kg-play 弹幕播放](docs/kg-play.md)
-- [Markdown 和 JSON 工具](docs/md-tools.md)
-- [ODS 导入 PostgreSQL](docs/ods2pg.md)
+- [Dandanplay 缓存和 ASS 渲染](danmaku.md)
+- [kg-play 弹幕播放](kg-play.md)
+- [Markdown 和 JSON 工具](md-tools.md)
+- [ODS 导入 PostgreSQL](ods2pg.md)
 - [部署和服务配置](../service-deployment.md)

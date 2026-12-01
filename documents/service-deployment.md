@@ -90,7 +90,7 @@ curl --fail "http://127.0.0.1:${VIEW_WATCH_PORT}/health"
 `media_watch` 在容器内监听 `8080`, 媒体源只读挂载到 `/media`,
 HLS 缓存存入 Docker named volume `anime-server-cache`.
 播放器读取已索引媒体; 可从页面启动索引任务, 或使用
-[`path`](tools/docs/bin/path.md) 和 [`media`](tools/docs/bin/media.md) 命令.
+[`path`](tools/bin/path.md) 和 [`media`](tools/bin/media.md) 命令.
 
 如需单独部署 view_watch:
 

@@ -60,8 +60,11 @@
 - `ddp` 根据 `public.view_ids.ddp_ani_id` 同步动画及剧集.
 - `ddp-pkg` 同步指定动画的动画信息和剧集.
 - `ddp-danmaku-db` 获取单集弹幕并按 `(ddp_epi_id, cid)` upsert.
+- 单次响应中的重复 `cid` 保留首次出现的记录. 任一记录写入失败时整个事务回滚.
 - 重复记录更新现有解析字段和 `update_at`; API 未返回的剧集和弹幕记录保留.
 - 所有同步写入使用事务, 不自动创建表或修改数据库约束.
 
 媒体服务使用同一共享库刷新单集番剧信息和在线弹幕.
-服务权限与操作边界见[media_watch 数据库契约](../../media_watch/database.md).
+服务权限与操作边界见[media_watch 数据库契约](../media_watch/database.md).
+数据库弹幕读取由 `anime-tool-library` 的 `DanmakuComment` 模型和
+`load_danmaku` 函数统一处理; 查询定义见 `library/sql/ddp/select_danmaku.sql`.
