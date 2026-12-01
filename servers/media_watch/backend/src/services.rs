@@ -37,7 +37,7 @@ pub(crate) async fn initialize() -> Result<()> {
         MediaIndexManager::new(config.postgres.clone(), config.folder_id.clone()),
         "media index",
     )?;
-    let processes = register(&PROCESS, ProcessManager::new(config.max_processes, config.max_total_ffmpeg_threads), "process")?;
+    let processes = register(&PROCESS, ProcessManager::new(config.max_processes, config.ffmpeg_threads), "process")?;
     register(&CACHE, CacheManager::new(constants::CACHE_DIR.into(), processes).await?, "cache")?;
     Ok(())
 }

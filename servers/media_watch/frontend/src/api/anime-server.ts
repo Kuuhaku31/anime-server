@@ -115,6 +115,11 @@ export function retryCache(handleId: string): Promise<CacheBuild> {
   return request(`/api/cache/${encodeURIComponent(handleId)}/retry`, { method: "POST" });
 }
 
+/** 显式优先生成当前播放缓存, 必要时续接已恢复的未完成缓存. */
+export function prioritizeCache(handleId: string): Promise<CacheEntry> {
+  return request(`/api/cache/${encodeURIComponent(handleId)}/priority`, { method: "POST" });
+}
+
 /** 立即停止并删除共享缓存, 不保护其他播放器的引用. */
 export function deleteCache(handleId: string): Promise<void> {
   return request(`/api/cache/${encodeURIComponent(handleId)}`, { method: "DELETE" });

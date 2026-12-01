@@ -153,6 +153,7 @@ pub(crate) fn router() -> Router {
     .route("/api/cache", get(list_cache).post(build_cache))
     .route("/api/cache/{handle_id}", get(cache_detail).delete(delete_cache))
     .route("/api/cache/{handle_id}/retry", post(retry_cache))
+    .route("/api/cache/{handle_id}/priority", post(prioritize_cache))
     .route("/playback/{handle_id}/{asset_name}", get(playback_asset))
 }
 
@@ -483,6 +484,21 @@ async fn retry_cache(Path(handle_id): Path<String>)
     snapshot.source_path = source_path(&snapshot.spec.media_id, services::database()).await?;
 
     Ok(Json(BuildCacheResponseBody { cache: snapshot, media_meta: media, media_configs }))
+}
+
+/// 为已授权缓存设置播放优先级, 仅显式恢复尚未运行的未完成缓存.
+async fn prioritize_cache(Path(handle_id): Path<String>) -> Result<CacheDetailResponse, ApiError> {
+    let mut snapshot = services::cache().status(&handle_id).await.map_err(ApiError::cache)?;
+    let source = source_path(&snapshot.spec.media_id, services::database()).await?
+        .ok_or_else(|| ApiError::missing("cache source media is unavailable"))?;
+    services::process().prioritize(&handle_id);
+    if matches!(snapshot.phase.as_str(), "ready" | "loading") {
+        let (_, media, _) = prepare_media(&source, services::database(), services::process()).await?;
+        snapshot = services::cache().retry(&handle_id, source.clone(), media,
+            services::config(), services::process()).await.map_err(ApiError::cache)?;
+    }
+    snapshot.source_path = Some(source);
+    Ok(Json(snapshot))
 }
 
 /// 删除缓存实例

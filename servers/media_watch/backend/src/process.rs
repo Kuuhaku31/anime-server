@@ -17,6 +17,7 @@ mod assets;
 mod ffmpeg;
 mod fragment;
 mod metadata;
+mod scheduler;
 mod worker;
 pub(crate) use assets::RenderAssets;
 pub(crate) use ffmpeg::{
@@ -43,7 +44,7 @@ impl std::fmt::Display for Cancelled {
 
 impl std::error::Error for Cancelled {}
 
-/// 只保存三组共享资源许可, 任务中的克隆仍使用相同预算.
+/// 保存共享资源许可和生成队列, 任务中的克隆仍使用相同预算与优先级.
 #[derive(Clone)]
 pub(crate) struct ProcessManager {
     /// 媒体探测, 编码和分片校验共用的进程名额.
@@ -52,6 +53,8 @@ pub(crate) struct ProcessManager {
     encoder_slots: Arc<Semaphore>,
     /// 所有编码任务共享的线程预算.
     thread_permits: Arc<Semaphore>,
+    /// 共享的单任务缓存生成队列和播放优先项.
+    generation: Arc<scheduler::GenerationScheduler>,
 }
 
 impl ProcessManager {
@@ -62,13 +65,14 @@ impl ProcessManager {
             // 至少空出一个媒体名额, 避免编码进程全部等待各自的解码校验.
             encoder_slots: Arc::new(Semaphore::new(total.saturating_sub(1))),
             thread_permits: Arc::new(Semaphore::new(thread_budget)),
+            generation: Arc::new(scheduler::GenerationScheduler::default()),
         }
     }
 
     /// 原子取得基础线程预算, 再尝试利用空闲许可.
     pub(crate) async fn encoding_budget(&self, base: usize, desired: usize,
         cancel: &mut watch::Receiver<bool>) -> Result<OwnedSemaphorePermit> {
-        anyhow::ensure!(base > 0 && desired >= base && desired <= 32, "invalid encoder thread request");
+        anyhow::ensure!(base > 0 && desired >= base, "invalid encoder thread request");
         // 一次取得基础预算, 再非阻塞补充许可, 不持有不足以启动的部分基础预算.
         let mut permit = tokio::select! {
             biased;
@@ -81,7 +85,7 @@ impl ProcessManager {
 
     /// 只拿当前空闲的额外预算, 不为追求最大线程数阻塞或抢占其他编码任务.
     pub(crate) fn extend_encoding_budget(&self, permit: &mut OwnedSemaphorePermit, desired: usize) -> Result<()> {
-        anyhow::ensure!(desired >= permit.num_permits() && desired <= 32, "invalid encoder thread target");
+        anyhow::ensure!(desired >= permit.num_permits(), "invalid encoder thread target");
         for _ in permit.num_permits()..desired {
             match self.thread_permits.clone().try_acquire_owned() {
                 Ok(extra) => permit.merge(extra),

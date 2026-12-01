@@ -38,7 +38,8 @@ pub(crate) fn command(&self, spec: &CacheSpec, source_path: &Path, metadata: &Me
     command.current_dir(directory).kill_on_drop(true)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     command.args(["-nostdin", "-hide_banner", "-v", "warning", "-xerror", "-y", "-copyts",
-        "-threads", &threads.to_string(), "-filter_threads", "1", "-filter_complex_threads", "1"]);
+        "-threads", &threads.to_string(), "-filter_threads", &threads.to_string(),
+        "-filter_complex_threads", &threads.to_string()]);
     let seek = (resume.seconds() - 1.0).max(0.0);
     if seek > 0.0 { command.args(["-ss", &format!("{seek:.9}")]); }
     command.arg("-i").arg(source_path);

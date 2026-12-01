@@ -34,6 +34,14 @@ Compose 文件中的字面 `$` 必须写成 `$$`; 其他特殊字符应按 YAML 
 `.env` 语法处理. Compose 配置或容器环境可能被有宿主机访问权限的用户读取,
 不要提交实际凭据, 并按需使用部署平台的密钥管理.
 
+## 缓存调度和 CPU
+
+缓存生成会优先处理当前播放项, 其他任务让出资源后保留分片并自动续接.
+编码和滤镜线程按进程可用 CPU 自动设置, 不再读取
+`MEDIA_WATCH_FFMPEG_THREADS` 和 `MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS`.
+需要限制 CPU 使用时, 在用户维护的 Compose 中设置容器 CPU 限额或亲和性.
+切换播放不会删除旧缓存; 多个浏览器共享服务级优先项, 最近处理的选择生效.
+
 ## 数据库权限和迁移
 
 `media_watch` 需要数据库 `CONNECT`, schema `USAGE`, 对

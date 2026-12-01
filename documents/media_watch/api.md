@@ -157,6 +157,23 @@ Returns one cache snapshot without starting generation.
 
 Revalidates an indexed source and explicitly resumes or retries cache generation.
 
+### `POST /api/cache/{handle_id}/priority`
+
+No request body. Validates the indexed source, makes this cache the process-wide
+playback priority, and returns a cache snapshot. A ready or loading incomplete
+cache is explicitly resumed with the same identity; failed caches still require
+Retry. Completed caches need no generation and do not block queued work.
+
+The browser sends this POST when selecting or resuming playback, before waiting
+for an uncovered range. Priority requests are serialized with browser playback
+actions so an obsolete action cannot send a later priority update.
+The most recently processed selection wins across browsers.
+Background generation is interrupted and reaped before the preferred task
+starts. Published segments remain playable and unchanged. Waiting and preempted
+tasks retain `running` phase but report zero worker resources; they resume
+automatically in original queue order after the priority task completes,
+fails, or is deleted. GET and HLS resource requests remain read-only.
+
 ### `DELETE /api/cache/{handle_id}`
 
 Stops cache writers and deletes the named-volume cache directory. This may interrupt other browsers using the same cache.

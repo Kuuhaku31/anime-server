@@ -5,7 +5,11 @@ The page has four areas. The player remains visible in the desktop layout. Media
 ## 1. Video player
 
 The media-row Play button creates or reuses a cache and starts playback when its
-requested range is ready. Play in the cache area only loads an existing cache.
+requested range is ready. Play in the cache area reuses an existing cache.
+Both explicitly prioritize generation of the selected cache. Background
+generation yields without deleting published segments and automatically resumes
+after the preferred cache finishes. An incomplete ready cache resumes when
+selected; a failed cache still requires Retry.
 The player supports play/pause, stop, restart, seek, volume, mute, keyboard shortcuts, fullscreen, and in-page fullscreen fallback. The page saves watch position and stream preferences through the playback-config API.
 
 The Canvas overlay follows the media timeline and remains visible in supported fullscreen modes. Playback failures remain in the player area and expose Retry.
@@ -82,7 +86,12 @@ in browser `localStorage` and restored after a page refresh.
 
 Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. `Play` selects a cache for the player. `Retry` resumes a ready cache or retries a failed one. `Delete cache` requires confirmation and stops its writers before removing the cache. There is no Pause or Stop encoding action.
 
-Worker and FFmpeg thread values are scheduler budgets, not CPU utilization. A cache without a valid local source remains visible and can be deleted, but it cannot be played or retried.
+Only one cache generation runs at a time and uses the detected available CPU
+parallelism for decoder, encoder, and filter threads. A `running` row with zero
+worker resources is queued or yielding to playback priority, not failed.
+Worker and FFmpeg thread values are scheduler budgets, not CPU utilization.
+A cache without a valid local source remains visible and can be deleted, but it
+cannot be played or retried.
 
 ## Responsive layout
 

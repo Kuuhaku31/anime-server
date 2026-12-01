@@ -15,10 +15,8 @@ mod tests;
 pub(crate) struct AppConfigManager {
     /// 媒体探测, 编码和校验共用的最大进程名额.
     pub(crate) max_processes: usize,
-    /// 单个编码任务的基础线程数.
+    /// 根据进程可用 CPU 自动确定的单任务编码线程数.
     pub(crate) ffmpeg_threads: usize,
-    /// 所有编码任务共用的线程预算.
-    pub(crate) max_total_ffmpeg_threads: usize,
     /// 媒体子进程产出首个结果的超时时间秒数.
     pub(crate) startup_timeout_seconds: u64,
     /// 服务端提供给新浏览器会话的弹幕显示默认值.
@@ -67,7 +65,6 @@ impl Default for AppConfigManager {
         Self {
             max_processes: 2,
             ffmpeg_threads: 2,
-            max_total_ffmpeg_threads: 16,
             startup_timeout_seconds: 90,
             danmaku: DanmakuSettings {
                 enabled: true,
@@ -108,10 +105,8 @@ impl AppConfigManager {
         let config = Self {
             max_processes: environment_or("MEDIA_WATCH_MAX_PROCESSES", "2")?
                 .parse().context("MEDIA_WATCH_MAX_PROCESSES must be an integer")?,
-            ffmpeg_threads: environment_or("MEDIA_WATCH_FFMPEG_THREADS", "2")?
-                .parse().context("MEDIA_WATCH_FFMPEG_THREADS must be an integer")?,
-            max_total_ffmpeg_threads: environment_or("MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS", "16")?
-                .parse().context("MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS must be an integer")?,
+            ffmpeg_threads: std::thread::available_parallelism()
+                .context("cannot detect available CPU parallelism")?.get(),
             startup_timeout_seconds: environment_or("MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS", "90")?
                 .parse().context("MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS must be an integer")?,
             danmaku: DanmakuSettings {
@@ -141,11 +136,8 @@ impl AppConfigManager {
             (2..=16).contains(&self.max_processes),
             "MEDIA_WATCH_MAX_PROCESSES must be 2..16, including one reserved validation slot"
         );
-        ensure!((1..=32).contains(&self.ffmpeg_threads), "MEDIA_WATCH_FFMPEG_THREADS must be 1..32");
-        ensure!(
-            (self.ffmpeg_threads..=256).contains(&self.max_total_ffmpeg_threads),
-            "MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS must be between MEDIA_WATCH_FFMPEG_THREADS and 256"
-        );
+        ensure!(self.ffmpeg_threads > 0 && u32::try_from(self.ffmpeg_threads).is_ok(),
+            "available CPU parallelism must be a positive uint32");
         ensure!(
             (10..=600).contains(&self.startup_timeout_seconds),
             "MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS must be 10..600"

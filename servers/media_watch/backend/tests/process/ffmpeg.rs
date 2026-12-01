@@ -18,6 +18,8 @@ fn command_uses_selected_video_and_preserves_resume_timing() -> Result<()> {
     assert!(!args.contains(&"-ss"));
     assert!(args.windows(2).any(|args| args == ["-map", "0:4"]));
     assert!(args.windows(2).any(|args| args == ["-threads", "8"]));
+    assert!(args.windows(2).any(|args| args == ["-filter_threads", "8"]));
+    assert!(args.windows(2).any(|args| args == ["-filter_complex_threads", "8"]));
     let command = processes.command(&spec, Path::new("/media/copy.mkv"), &metadata,
         Path::new("/tmp"), None, Tail { video: 720_000, audio: 385_024 }, 2)?;
     let args: Vec<_> = command.as_std().get_args().map(|arg| arg.to_str().unwrap()).collect();

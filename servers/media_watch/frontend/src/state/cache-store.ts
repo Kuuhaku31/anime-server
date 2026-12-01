@@ -2,7 +2,7 @@
 // servers/media_watch/frontend/src/state/cache-store.ts
 // 统一维护按 handle_id 索引的内存缓存列表和后台轮询.
 
-import { buildCache, deleteCache, listCache, retryCache } from "../api/anime-server.ts";
+import { buildCache, deleteCache, listCache, prioritizeCache, retryCache } from "../api/anime-server.ts";
 import type { CacheBuild, CacheEntry, PlaybackQuery, WorkerResources } from "./player-state.ts";
 
 /** 为缓存列表与播放器提供同一份服务端快照, 不写入 localStorage. */
@@ -87,6 +87,14 @@ export class CacheStore extends EventTarget {
       const response = await retryCache(handleId);
       this.update(response.cache);
       return response;
+    });
+  }
+
+  /** 设置当前播放项的全局生成优先级, 迟到的列表不能覆盖新状态. */
+  async prioritize(handleId: string): Promise<void> {
+    await this.mutate(handleId, async () => {
+      const entry = await prioritizeCache(handleId);
+      this.update(entry);
     });
   }
 

@@ -125,7 +125,7 @@ export class PlaybackController extends EventTarget {
     });
   }
 
-  /** 缓存列表播放只解析源媒体和读取已有资源, 不提交任何构建请求. */
+  /** 缓存列表播放复用现有身份并请求优先生成, 不创建新的缓存. */
   openCached(handleId: string): void {
     this.enqueue(async (signal) => {
       await this.persist();
@@ -349,10 +349,13 @@ export class PlaybackController extends EventTarget {
     return entry;
   }
 
-  /** 只有目标进入已发布范围才挂载 HLS, 资源请求仅包含句柄和文件名. */
+  /** 优先生成选定缓存, 只有目标进入已发布范围才挂载 HLS. */
   private async waitForRange(position: number, autoplay: boolean, signal: AbortSignal, building = false): Promise<void> {
     const handleId = this.handleId;
     if (!handleId) throw new Error("No cache selected");
+    // 不取消已发送的优先级请求, 串行队列确保旧请求先于后续播放选择完成.
+    await this.caches.prioritize(handleId);
+    signal.throwIfAborted();
     this.savedPosition = position;
     let deadline = Date.now() + 180_000;
     let generated = -1;

@@ -256,13 +256,44 @@ impl CacheInstanceHandle {
         self: &Arc<Self>, phase: &mut Option<Phase>, source_path: PathBuf, metadata: MediaMetadata,
         config: &AppConfigManager, processes: &ProcessManager,
     ) -> Result<()> {
+        let ticket = processes.generation(&self.handle_id)?;
         let (sender, mut cancel) = watch::channel(false);
         transition(phase, Some(Phase::Running { cancel: sender.clone() }))?;
         let handle = self.clone();
         let config = config.clone();
         let processes = processes.clone();
         tokio::spawn(async move {
-            let result = handle.generate(&processes, &config, &source_path, &metadata, &sender, &mut cancel).await;
+            let result = async {
+                loop {
+                    let turn = ticket.acquire(&mut cancel).await?;
+                    let (attempt_sender, mut attempt_cancel) = watch::channel(false);
+                    let generation = handle.generate(&processes, &config, &source_path, &metadata,
+                        &attempt_sender, &mut attempt_cancel);
+                    tokio::pin!(generation);
+                    let mut preempted = false;
+                    let result = tokio::select! {
+                        biased;
+                        _ = process::cancelled(&mut cancel) => {
+                            attempt_sender.send_replace(true);
+                            generation.await
+                        },
+                        _ = turn.preempted() => {
+                            preempted = true;
+                            attempt_sender.send_replace(true);
+                            generation.await
+                        },
+                        result = &mut generation => result,
+                    };
+                    drop(turn);
+                    if preempted && result.as_ref().is_err_and(|error| error.is::<Cancelled>()) {
+                        check_cancel(&cancel)?;
+                        info!(handle_id = handle.handle_id, "cache generation yielded to playback priority");
+                        continue;
+                    }
+                    break result;
+                }
+            }.await;
+            drop(ticket);
             let mut phase = handle.phase.lock().await;
             let next = match result {
                 Ok(()) if matches!(phase.as_ref(), Some(Phase::Stopping { .. })) => return,

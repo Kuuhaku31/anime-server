@@ -58,8 +58,6 @@ PostgREST 内部端口固定为 `3000`, Compose 设置的 `PGRST_SERVER_PORT`
 | 变量                                       | 默认值 | 格式和含义                                                |
 | ------------------------------------------ | ------ | --------------------------------------------------------- |
 | `MEDIA_WATCH_MAX_PROCESSES`                | `2`    | 整数 `2..16`, 媒体子进程总预算.                           |
-| `MEDIA_WATCH_FFMPEG_THREADS`               | `2`    | 整数 `1..32`, 每个编码任务的基础线程数.                   |
-| `MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS`     | `16`   | 整数, 不小于 `MEDIA_WATCH_FFMPEG_THREADS` 且不大于 `256`. |
 | `MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS`      | `90`   | 整数秒 `10..600`, 媒体子进程启动超时.                     |
 | `MEDIA_WATCH_DANMAKU_ENABLED`              | `true` | `true` 或 `false`, 弹幕默认可见性.                        |
 | `MEDIA_WATCH_DANMAKU_FONT_SIZE`            | `28`   | 有限数字 `12..72`, CSS 像素.                              |
@@ -71,6 +69,14 @@ PostgREST 内部端口固定为 `3000`, Compose 设置的 `PGRST_SERVER_PORT`
 页面始终使用深色主题; `/api/config` 保留 `default_dark_mode: true`.
 缺少必填值或值不符合范围时服务启动失败. Compose 对未设置或空的可选项
 使用上表默认值; 直接运行服务时, 已设置的空值不会被当成未设置.
+
+缓存生成采用单任务抢占式调度, 当前播放缓存优先, 其余任务保留排队位置.
+每次生成使用启动时检测到的进程可用 CPU 并行度设置视频解码, 编码和滤镜线程,
+不再读取 `MEDIA_WATCH_FFMPEG_THREADS` 和
+`MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS`. 旧配置可以删除.
+若需要限制 CPU 使用范围, 应在运行环境设置容器 CPU 限额或 CPU 亲和性.
+线程数表示并行度提示, 不保证所有视频均能达到 100% CPU 利用率.
+进程名额限制仍为媒体探测和分片校验保留空间.
 
 ## 工具和 API
 
@@ -121,9 +127,11 @@ media_watch 不读取工具的 JSON 配置文件; 缺少凭据时服务仍可启
 将旧 `PORT` 改为 `MEDIA_WATCH_PORT`. media_watch 不再读取 `FOLDER_IDS`,
 应设置单个 `MEDIA_FOLDER_ID` 并将其目录挂载到 `/media`.
 工具仍使用 `FOLDER_IDS`; 原 `MEDIA_FOLDERS` 应重命名为 `FOLDER_IDS`.
-原进程设置 `MAX_PROCESSES`, `FFMPEG_THREADS`, `MAX_TOTAL_FFMPEG_THREADS`,
-`STARTUP_TIMEOUT_SECONDS` 和所有浏览器 `DANMAKU_*` 设置加上
-`MEDIA_WATCH_` 前缀. 删除 `DEFAULT_DARK_MODE`, 界面固定深色.
+原进程设置 `MAX_PROCESSES`, `STARTUP_TIMEOUT_SECONDS` 和所有浏览器
+`DANMAKU_*` 设置加上 `MEDIA_WATCH_` 前缀.
+删除 `FFMPEG_THREADS`, `MAX_TOTAL_FFMPEG_THREADS` 及其带
+`MEDIA_WATCH_` 前缀的版本, 编码线程改为自动检测 CPU 并行度.
+删除 `DEFAULT_DARK_MODE`, 界面固定深色.
 删除 `PGRST_DB_URI`, 改用共享的 `PG_*` 设置.
 这些旧字段均不再读取, 请手动修改自己的 `.env`.
 

@@ -114,6 +114,8 @@ function server(context, generated = 120) {
       };
       caches.set(handleId, cache);
       result = { cache, media_meta: info.metadata, media_configs: info.configs };
+    } else if (url.endsWith("/priority") && method === "POST") {
+      result = caches.get(url.split("/").at(-2));
     } else if (url === "/api/cache" && method === "GET") {
       result = { entries: [...caches.values()] };
     } else if (method === "GET" && url.startsWith("/api/cache/")) result = caches.get(url.split("/").at(-1));
@@ -414,7 +416,7 @@ test("saved disabled tracks are explicit in a path-based playback request", asyn
 });
 
 // 已有缓存播放不构建, 播放器停止和继续也不删除或重建共享缓存.
-test("playing a cache and resuming after local stop only read the existing handle", async (context) => {
+test("playing a cache and resuming after local stop prioritize the existing handle", async (context) => {
   const api = server(context);
   const video = new Video();
   const controller = new PlaybackController(video);
@@ -430,6 +432,8 @@ test("playing a cache and resuming after local stop only read the existing handl
   assert.equal(video.paused, false);
   assert.equal(api.creations().length, 1);
   assert.equal(api.calls.some((call) => call.method === "DELETE"), false);
+  assert.equal(api.calls.filter((call) =>
+    call.url === `/api/cache/${built.cache.handle_id}/priority` && call.method === "POST").length, 2);
   await operation(controller, () => controller.stop());
 });
 
