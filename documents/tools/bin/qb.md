@@ -27,7 +27,9 @@ cargo run --bin qb
 5. 成功访问且路径可映射的文件 upsert `path` 和 `path_file`. 同时刷新 `torrent_file.file_size` 和可用的 SHA-256.
 6. `qb` 不写 `media_file`, 不计算 MD5. 单文件映射或读取失败不会阻止其他文件提交, 命令最后返回非零状态.
 
-数据库使用 `torrent.torrent_hash_v1`, `torrent_file.torrent_hash_v1`, `torrent_file.relative_path`, `torrent_file.file_size`, `torrent_file.file_sha256` 和 `in_qb.torrent_hash_v1`. 不再使用绝对路径列或独立 `file` 表.
+数据库使用 `torrent.torrent_hash_v1`, `torrent_file.torrent_hash_v1`,
+`torrent_file.relative_path`, `torrent_file.file_size`, `torrent_file.file_sha256`
+和 `in_qb.torrent_hash_v1`. 逻辑路径结构见[路径和媒体数据库](../database-path.md).
 
 ## 输出和失败处理
 

@@ -1,148 +1,89 @@
-# Browser UI
+# media_watch 页面操作
 
-The page has four areas. The player remains visible in the desktop layout. Media selection and cache management stay to its right. On narrow screens the areas stack and the player remains available while browsing.
+页面包含播放器, 弹幕控制台, 媒体文件列表和缓存列表.
+桌面布局可拖动分隔条调整各区域大小; 窄屏下区域纵向排列.
 
-## 1. Video player
+## 播放器
 
-The media-row Play button creates or reuses a cache and starts playback when its
-requested range is ready. Play in the cache area reuses an existing cache.
-Both explicitly prioritize generation of the selected cache. Background
-generation yields without deleting published segments and automatically resumes
-after the preferred cache finishes. An incomplete ready cache resumes when
-selected; a failed cache still requires Retry.
-The player supports play/pause, stop, restart, seek, volume, mute, keyboard shortcuts, fullscreen, and in-page fullscreen fallback. The page saves watch position and stream preferences through the playback-config API.
+媒体行的 Play 按钮会创建或复用缓存并开始播放.
+缓存列表中的 Play 使用现有缓存. 两者都会提升选中缓存的生成优先级.
+后台任务让出执行权时保留已发布分片, 并在优先任务完成后自动继续.
+选择未完成的 `ready` 缓存会恢复生成; `failed` 缓存需要先 Retry.
 
-The Canvas overlay follows the media timeline and remains visible in supported fullscreen modes. Playback failures remain in the player area and expose Retry.
+播放器支持播放/暂停, 停止, 重播, 定位, 音量, 静音, 快捷键和全屏.
+页面通过 API 保存观看位置及流选择. Canvas 弹幕跟随播放时间,
+支持浏览器全屏和页面内全屏.
 
-## 2. Danmaku controls
+## 弹幕控制台
 
-The danmaku console includes a `ddp_epi_id` editor with `保存` and `文件识别`
-for the current playing file. Saving a positive integer writes the association
-to PostgreSQL; leaving the field empty clears it. Enter submits the editor.
-Invalid values are rejected without a request. Identification calls the existing
-DDP hash-matching endpoint and preserves the association when no exact match is
-found. Both operations refresh the media list, including titles and same-content
-copies. Changing the saved association reloads database comments for the list
-and Canvas without restarting playback. These controls are disabled when no
-indexed playing file is selected or an operation is pending. Late operation
-feedback cannot replace another file's editor or comments after switching media.
+控制台提供当前播放文件的 `ddp_epi_id` 编辑框, `保存` 和 `文件识别`.
+保存正整数会更新 PostgreSQL, 留空会清除关联. Enter 提交.
+在线识别通过 Dandanplay 哈希匹配; 没有唯一匹配时不会覆盖已有 ID.
+完成后刷新文件列表和弹幕. 没有已选的索引文件或请求处理中时,
+相关控件不可用.
 
-The two comment-fetching buttons remain separate:
+弹幕读取和同步由两个独立按钮执行:
 
-- `刷新数据库` re-reads the associated episode's saved comments from PostgreSQL without calling Dandanplay.
-- `从 DDP 获取并保存` requests the complete episode comments from Dandanplay, saves them in a database transaction, and refreshes the list and Canvas from the database.
+- `刷新数据库` 重新读取当前剧集已保存的 PostgreSQL 弹幕, 不访问 Dandanplay.
+- `从 DDP 获取并保存` 在线获取弹幕, 事务写入数据库, 再从数据库刷新列表和画面.
 
-Both buttons use the current playing media's indexed episode ID and are disabled
-when no episode is associated or a request is pending. Both the console editor
-and media row editor persist associations. Selecting media automatically loads its associated
-comments from the database without calling Dandanplay.
-The loaded array feeds the Canvas overlay and ordered comment list. Changing
-the association or selected media cancels the old browser request and clears
-comments; late responses cannot replace the new media's list. Cancelling a
-browser request does not undo a server-side database transaction. A failed
-refresh preserves the previous list and displays a local error. The list shows
-content, time, mode, color, sender, and comment ID.
+选择文件或更改剧集关联时, 页面自动读取相应弹幕.
+弹幕数组同时用于 Canvas 覆盖层和时间同步列表.
+切换媒体会清除当前弹幕, 迟到的请求响应不会覆盖新选择.
+取消浏览器请求不代表服务端数据库事务已取消.
 
-The user can change Canvas visibility, font size, outline width, opacity, scrolling display area, and time offset. `Apply` changes the current page. `Save in browser` stores validated settings in `localStorage`. If browser storage is missing or invalid, the page uses environment defaults returned by `GET /api/config`.
+用户可调整弹幕可见性, 字号, 描边, 透明度, 显示区域和时间偏移.
+`Apply` 应用到当前页面, `Save in browser` 保存到 `localStorage`.
+浏览器设置缺失或无效时使用服务端默认值.
+透明度步进为 `0.1`, 范围 `0.1..1`.
 
-The opacity number input uses a `0.1` step for its spinner and arrow keys,
-within the existing `0.1..1` range.
+## 媒体索引和文件列表
 
-## 3. Media indexing and files
+点击 `Scan media` 扫描单个挂载目录, 同步逻辑路径并计算缺失哈希.
+进度条显示任务状态, `Cancel scan` 请求取消.
+页面刷新后可恢复显示当前任务, 任务结束时重新读取媒体列表.
+`Refresh library` 只从数据库重新读取, 不执行扫描.
 
-`Scan media` beside `Refresh library` scans the single mounted folder, synchronizes
-paths and removes stale path rows, then calculates missing media hashes. A compact
-progress bar shows the active task, and `Cancel scan` requests a cooperative stop.
-Failures are reported in the player error area. The browser restores the current
-task after a page refresh and reloads the media list when the task ends.
+列表仅包含 PostgreSQL 索引完整的文件. 已匹配文件使用绿色标识,
+未匹配文件使用琥珀色标识, 当前播放项使用独立高亮.
+折叠行显示剧集标题和文件名; 没有本地剧集信息时显示 ID.
+展开后显示媒体详情, 流信息, SHA-256 和文件大小.
 
-The list contains only complete PostgreSQL index joins for the configured folder ID.
-`Refresh library` re-reads the database; it does not scan files. Each row shows
-the season title, episode number, and episode title as the primary text when an
-episode ID is associated, with the filename shown secondarily. If local episode
-metadata is missing, the ID is the primary text. Collapsed rows have the same
-compact height and exactly two single-line text fields. Unassociated files show
-the filename followed by `该文件未匹配到剧集`. Playback and technical details
-are shown only after expansion.
-Matched rows use green accents and unmatched rows use amber accents. These
-colors remain distinct from the current playback highlight.
-Each summary has a Play button that does not expand the row. It uses saved
-stream preferences or server defaults and resumes the saved playback position.
-Expanding a row allows saving a positive episode ID or clearing it with an empty
-value, and offers online identification of that particular path. Failed or
-unmatched recognition preserves the association. Changes apply to all paths
-with the same SHA-256. Databases enforcing the episode foreign key require the
-episode metadata to be synchronized before either operation can save that ID.
-Expanding a row also
-requests metadata on demand and shows duration, format, streams, SHA-256, and
-file size.
+每行的 Play 不会展开行, 会使用保存的流配置和播放位置.
+展开行可保存或清除剧集 ID, 对指定路径执行在线识别,
+或使用已保存的剧集 ID 刷新番剧信息. 刷新番剧成功后重新载入标题,
+不会修改媒体关联或中断播放. 错误显示在对应行.
 
-Each expanded row also offers `刷新番剧信息`. It uses the saved episode ID,
-not an unsaved draft, to refresh the parent anime package and upsert the anime
-and all returned episodes. Local episode metadata need not exist beforehand.
-The button is disabled without an association or while a row's episode operation
-is pending. Success reloads the media list, updating titles for every affected
-file without interrupting playback or discarding editor drafts. Errors are
-shown in the row. Failed package validation or writes leave previous metadata
-intact.
+视频, 音频和字幕选择后可点击 `添加到缓存`, 直接按当前选择创建或复用缓存.
+该操作不开始播放, 也不保存播放偏好. 请求处理中会禁用重复提交.
+源文件缺失或文件大小与索引不符时显示错误, 不会自动重建索引.
 
-The user can select video, audio, and subtitle streams, then choose `添加到缓存`.
-This immediately creates or reuses the cache with that row's current selections,
-including explicitly disabled audio or subtitles. It does not start playback or
-save playback preferences. Repeated clicks are disabled while the request is
-pending; failures appear in the row. There is no separate cache-source selection
-or second Add cache button. A missing local file or a file size that disagrees
-with the index is reported instead of being silently re-indexed.
+## 缓存列表
 
-## 4. Cache controls
+折叠缓存行只显示文件名, 进度条和一个主要操作按钮.
+未完成缓存在 `ready` 或 `failed` 状态显示 `启动生成`;
+`running` 状态显示 `暂停生成`. `loading` 和 `stopping` 时按钮不可用.
+只有已完成缓存显示 Play. 主要按钮不会展开或折叠该行.
 
-Each compact cache summary shows only the filename, a thin progress bar, and
-one primary button styled like the media-row button. Long filenames truncate
-without changing row height. Percentages, times, state, and resource details
-are not shown as extra summary text; progress remains available in the bar's
-tooltip and accessible label. Completed items keep their distinct success color.
+展开详情显示句柄, SHA-256, 缓存版本, 流选择, 已发布时长,
+资源使用和错误信息, 并提供删除按钮.
+暂停会等待 FFmpeg 退出并清理临时文件, 保留已发布分片.
+`Delete cache` 需确认, 删除前会停止写入进程.
+源文件无效的缓存仍可查看或删除, 但不可播放或重试.
 
-An incomplete cache shows `启动生成` when ready or failed and `暂停生成` while
-running, including queued jobs. Loading and stopping disable the button until
-the transition finishes. Only completed caches show `Play`, which still requires
-a valid source and published content. Primary actions never expand or collapse
-the row, and pending operations prevent duplicate submissions. Existing playback
-and the media-row Play action can still use an incomplete cache.
+缓存区域默认较小, 标题显示 `Caches`, 数量, 简短资源摘要和 Refresh.
+可隐藏缓存区域. 播放优先级和布局偏好在浏览器刷新后保留.
+同一时刻只有一个缓存生成任务运行. 生成线程数依据进程可用 CPU 并行度设定;
+排队或让出资源的缓存仍显示 `running`, 但 worker 资源为零.
 
-The cache area is smaller by default. Its compact header contains `Caches`,
-the count, a short worker/thread summary, and Refresh. Detailed resource counts
-remain in each cache's expanded view and the header's resource tooltip. `Hide caches` and
-`Show caches` still toggle the area; hiding it also hides its separator.
+## 布局和小屏
 
-Expanded details show the complete handle, SHA-256, cache version, stream choices, published time, resource use, and error diagnostics. They retain the `Delete cache` button without duplicating the summary's primary action. Pausing waits for process reaping and temporary-file cleanup, releases queue ownership, and keeps published segments playable. The task becomes ready and does not automatically rejoin the background queue. Starting generation resumes the same cache without overwriting its published prefix. Explicitly selecting or resuming media playback can also restart a ready cache. `Delete cache` requires confirmation and stops its writers before removing the cache.
+鼠标拖动播放器与侧栏, 视频与弹幕, 文件与缓存之间的分隔条可调整尺寸.
+键盘方向键按两个百分点调整, Shift 按十个百分点调整,
+Home 和 End 选择允许的尺寸边界.
+布局大小和缓存显示状态保存在浏览器 `localStorage`.
 
-Only one cache generation runs at a time and uses the detected available CPU
-parallelism for decoder, encoder, and filter threads. A `running` row with zero
-worker resources is queued or yielding to playback priority, not failed.
-Worker and FFmpeg thread values are scheduler budgets, not CPU utilization.
-A cache without a valid local source remains visible and can be deleted, but it
-cannot be played or retried.
-
-## Responsive layout
-
-Drag the visible separators between the player and sidebar, video and comments,
-or files and caches to resize those areas directly. The former cache Size slider
-is removed. Each area retains enough space for its main content and controls;
-video height is never dragged below its minimum. Dragging uses pointer capture,
-so moving outside the separator does not lose the gesture. Releasing the pointer,
-cancelling the gesture, or leaving the page saves the current layout.
-
-Separators also support their corresponding arrow keys, moving by two percentage
-points, or ten with Shift. Home and End select the allowed minimum and maximum.
-Sizes and cache visibility are saved in browser `localStorage` and restored
-after refresh. Existing saved cache-size and visibility preferences remain
-compatible. Window changes clamp the applied sizes without discarding the
-preferred proportions.
-
-Below the desktop breakpoint the columns stack automatically and the column
-separator is hidden. Comments and the two library panels remain vertically
-resizable. Only the video frame stays pinned, so a tall comments area cannot
-cover the library or its separator. Fullscreen hides the comments separator
-with the comments area and restores the saved layout on exit.
-
-Long paths, titles, and diagnostics wrap or truncate within their own rows. Each list scrolls independently. On small screens media and cache controls remain usable below the player. The player supports iOS in-page fullscreen so the web Canvas overlay is not lost in native video fullscreen.
+小屏下列布局会纵向排列并隐藏侧栏分隔条, 其余区域仍可调整.
+只有视频画面固定显示, 不会遮挡文件和缓存列表.
+全屏时弹幕区域随页面行为显示或隐藏, 退出后恢复布局.
+长路径和标题会在各自区域内截断或换行, 各列表可独立滚动.

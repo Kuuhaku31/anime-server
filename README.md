@@ -1,26 +1,39 @@
-# Anime media workspace
+# 动画媒体服务
 
-This repository contains two browser services, a shared Rust library, and the command-line tools that index media and synchronize anime metadata.
+本项目提供本地媒体索引, 浏览器视频播放, 弹幕处理和动画数据管理工具.
+服务与命令行工具共享 Rust 库, 使用 PostgreSQL 保存媒体索引和元数据.
 
-```text
-documents/                  Project, service, tool, and database documentation
-examples/                   Shared environment example
-library/                    Shared Rust library
-tools/bin/                  Media indexing, metadata, danmaku, and data tools
-servers/media_watch/        Browser player, Rust API, and HLS cache service
-servers/view_watch/         Database view website and its PostgREST companion
-```
+## 项目组成
 
-The root Cargo workspace contains `library`, `tools`, and the media-watch backend while keeping all command names.
+| 路径 | 功能 |
+| --- | --- |
+| `servers/media_watch/` | 浏览器播放器, Rust API 和 HLS 缓存服务 |
+| `servers/view_watch/` | 媒体关联和观看记录管理页面 |
+| `tools/` | 媒体索引, 动画元数据, 弹幕和数据处理命令 |
+| `library/` | 工具和服务共享的 Rust 功能 |
+| `documents/` | 项目配置, 服务行为, 数据库契约和命令说明 |
+| `examples/` | Compose 和 `.env` 配置示例 |
 
-## Setup
+## 快速开始
 
-See [service build and deployment](documents/service-deployment.md) for both services and [environment variables](documents/environment.md) for configuration. Tool options and operations are documented in [the tool reference](documents/tools/docs/bin-programs.md).
+1. 安装 Docker Compose, 并准备好 PostgreSQL 数据库和所需数据表.
+2. 复制并填写配置:
 
-## Services and ownership
+   ```sh
+   cp examples/.env.example .env
+   ```
 
-- `media_watch` reads indexed media and danmaku from PostgreSQL, updates playback position and selected streams, and creates persistent HLS caches. It does not scan files or call DandanPlay.
-- `tools` and `library` handle media indexing, episode identification, danmaku synchronization, and shared data-processing features.
-- `view_watch` provides the database view website through Nginx and PostgREST.
+3. 核对 Compose 配置并启动服务:
 
-The detailed documentation is indexed in [`documents/README.md`](documents/README.md). Never commit `.env` or database credentials.
+   ```sh
+   docker compose config --quiet
+   docker compose up -d --build
+   ```
+
+详细部署条件, 数据库权限和健康检查见[部署指南](documents/service-deployment.md).
+全部环境变量见[配置参考](documents/environment.md).
+
+## 文档
+
+从[文档索引](documents/README.md)进入服务, 命令行工具和数据库说明.
+不要提交 `.env` 或数据库凭据.

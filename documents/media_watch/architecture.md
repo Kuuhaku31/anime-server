@@ -1,72 +1,74 @@
-# Architecture
+# media_watch 架构
 
-Anime Server is a PostgreSQL-backed HLS playback service. It offers explicit media indexing, manual episode association, Dandanplay hash identification, and explicit online danmaku synchronization. Anime metadata ingestion remains an `anime-tool` operation.
+`media_watch` 使用 PostgreSQL 中的逻辑路径和内容哈希定位媒体, 由 Rust 服务提供
+HTTP API, FFmpeg 生成 HLS 缓存, 浏览器负责播放和绘制弹幕.
 
-## Runtime components
+## 组件职责
 
-| Component | Responsibility |
+| 组件 | 职责 |
 | --- | --- |
-| `AppConfigManager` | Parse and validate PostgreSQL, media-folder, process, and danmaku-default environment variables |
-| `DatabaseManager` | Own the PostgreSQL pool, validate required schema with read-only queries, list indexed media, update playback and episode fields, and read danmaku |
-| `ProcessManager` | Probe media, manage FFmpeg and ffprobe processes, serialize generation with playback preemption, and enforce resource budgets |
-| `CacheManager` | Own HLS cache handles under `/cache/playback` and coordinate generation, pause, retry, deletion, and shutdown |
-| `MediaIndexManager` | Run one cancellable scan-and-hash task on a blocking worker and retain its in-memory progress snapshot |
-| `api` | Validate request values and connect browser routes to the repositories and managers |
-| Browser frontend | Start indexing of the mounted folder, monitor tasks, select indexed media, manage HLS playback, draw Canvas danmaku, and control caches |
+| `AppConfigManager` | 读取并校验 PostgreSQL, 媒体目录, 进程预算和弹幕默认值. |
+| `DatabaseManager` | 管理连接池, 校验数据结构, 查询媒体和弹幕, 更新播放和剧集字段. |
+| `ProcessManager` | 探测媒体, 管理 FFmpeg/ffprobe 子进程, 安排缓存生成. |
+| `CacheManager` | 管理 HLS 缓存状态和生成任务的暂停, 重试, 删除及关闭. |
+| `MediaIndexManager` | 在线程池执行可取消的扫描和哈希任务, 保存进度快照. |
+| API 路由 | 校验请求参数, 调用数据库, 媒体进程和缓存组件. |
+| 浏览器前端 | 启动索引, 选择媒体和流, 播放 HLS, 管理缓存并绘制 Canvas 弹幕. |
 
-Managers are process-level `OnceLock` instances. Constructors receive dependencies explicitly. API handlers use getters from `services.rs`; managers do not look up other managers globally.
+管理器由 `services.rs` 提供进程级单例. 构造函数显式接收依赖,
+API 入口获取所需服务; 管理器不通过全局入口互相查找.
 
-## Data flow
+## 数据流
 
-1. The browser starts a task without a request body. `MediaIndexManager` maps `MEDIA_FOLDER_ID` to `/media` and invokes the shared `anime-tool-library` scan and hash implementation on a blocking worker, updating `path`, `path_file`, and `media_file` in PostgreSQL.
-2. The browser polls the task snapshot. After completion, the media list reloads complete `path JOIN path_file JOIN media_file` rows for `MEDIA_FOLDER_ID`.
-3. The browser selects a media path and stream preferences. Anime Server confirms the path in PostgreSQL, checks the local file and its size, and probes the media.
-4. The cache manager identifies a cache by SHA-256, actual stream indices, and cache contract version. FFmpeg publishes validated HLS segments under `/cache`.
-5. The browser loads HLS resources using the opaque cache handle. Playback position and stream preferences are saved to the four permitted columns in `media_file`.
-6. Media selection loads its associated episode comments from `dandanplay_danmaku`. The console can edit or identify the playing file's episode association through the existing media endpoints, then refresh the library and associated comments. Separate database-refresh and DDP-fetch-and-save buttons retrieve comments. The latter runs the shared `ddp_danmaku::sync_episode` implementation on a blocking worker, commits validated comments, then re-reads the saved array. The same browser result feeds the Canvas overlay and time-synchronized list.
+1. 浏览器请求索引任务. 服务将 `MEDIA_FOLDER_ID` 映射到容器内 `/media`,
+   复用 `anime-tool-library` 扫描逻辑路径并计算内容哈希.
+2. PostgreSQL 保存 `path`, `path_file` 和 `media_file` 索引.
+   浏览器轮询任务状态, 完成后重新读取所选目录的媒体列表.
+3. 浏览器选定媒体及流配置. 服务核对数据库路径, 文件存在性和文件大小,
+   再调用媒体探测器读取流信息.
+4. 缓存管理器按 SHA-256, 实际流索引和缓存版本确定缓存身份.
+   FFmpeg 生成并发布 HLS 分片到 `/cache`.
+5. 浏览器使用缓存句柄读取 HLS 播放列表和分片.
+   播放位置和流索引保存到 `media_file`.
+6. 浏览器按已保存的 `ddp_epi_id` 从数据库读取弹幕.
+   用户可手动编辑或在线识别剧集 ID, 从数据库刷新弹幕,
+   或在线获取并事务写入弹幕. 单集番剧信息刷新由共享库完成.
 
-## Ownership boundaries
+## 数据与运行边界
 
-- `anime-tool-library` owns the shared implementation for path scanning, path synchronization, and media hash calculation. The `path` and `media` CLI commands and Anime Server's index task use the same library logic.
-- Anime Server's index task updates only its configured folder paths and their media hashes. `anime-tool` remains responsible for anime metadata synchronization.
-- `anime-tool-library` owns the shared danmaku parsing and transactional upsert implementation. Both `ddp-danmaku-db` and the explicit online refresh endpoint use it. The HTTP handler validates the episode's media association in the configured folder before requesting Dandanplay.
-- Explicit playback and episode operations update only `watch_position`, the three stream-index columns, and `ddp_epi_id`.
-- User danmaku display preferences are stored in browser `localStorage`. Server defaults come from environment variables.
-- The Docker named volume `anime-server-cache` owns persistent HLS cache files. `/media` is the only host directory bind mount.
+- `anime-tool-library` 提供路径扫描, 路径同步, 媒体哈希和弹幕解析/upsert.
+  CLI 工具与网页索引任务共用这些实现.
+- 网页索引任务只写入配置目录的路径和内容哈希. 批量番剧同步由命令行工具负责.
+- 播放和剧集操作只更新明确授权的播放配置列和 `ddp_epi_id`.
+- 用户弹幕显示偏好保存在浏览器 `localStorage`; 默认值来自服务环境变量.
+- 宿主机媒体目录只读挂载到 `/media`; Docker named volume
+  `anime-server-cache` 保存 `/cache` 下的 HLS 缓存.
 
-## Cache identity and lifecycle
+## 缓存身份和生命周期
 
-Cache handles are derived from the serialized ordered cache descriptor. It includes the full SHA-256 content ID, actual video/audio/subtitle stream indices, and `CACHE_VERSION`. Paths, playback positions, browser sessions, and runtime thread counts do not affect identity.
+缓存句柄由有序缓存描述计算, 描述包含 SHA-256 内容 ID, 实际视频/音频/字幕流索引
+和 `CACHE_VERSION`. 文件路径, 播放位置, 浏览器会话和线程数不参与身份计算.
 
-Cache phases are `loading`, `ready`, `running`, `failed`, `completed`, and the transient `stopping` phase during pause, deletion, or shutdown. An explicit pause cancels the queued or active generation, waits for all writers to exit, then returns to `ready` with a fresh cancellation channel. It preserves the published prefix and removes the job from the automatic queue. `GET` operations only inspect state. Resume is explicit through retry, build, or playback priority. Delete stops writers before removing the cache directory. A container recreation preserves the named volume; removing the volume deletes the cache.
+状态包括 `loading`, `ready`, `running`, `failed`, `completed` 和过渡状态
+`stopping`. 暂停或删除会等待写入进程结束. 暂停保留已发布分片并转为 `ready`;
+重试, 新的缓存请求或播放优先级请求可以继续生成.
+删除会清理缓存目录. named volume 在普通容器重建后保留, 删除 volume 会移除缓存.
 
-The version string changes when the encoding or cache contract changes. Old incompatible cache descriptors are rejected and preserved for explicit operator cleanup rather than silently rewritten.
+生成使用单个进程级队列. 用户选择播放缓存时, 服务优先调度该项;
+当前生成任务让出执行权后保留原队列位置, 并在优先任务完成后继续.
+暂停, 删除或服务关闭会取消相应任务. 已完成和失败任务会释放生成队列.
 
-Cache generation uses one process-wide execution queue. Explicit playback
-selection posts a priority request; the newest selection wins. A queued
-preferred cache interrupts the current attempt, waits for encoder reaping and
-temporary-file cleanup, then takes exclusive generation ownership. The old
-task retains its original queue position and resumes from its published prefix
-automatically. Cancellation for pause, deletion, or shutdown removes the task instead
-of resuming it. Completed and failed tasks release the queue. A completed
-selection does not interrupt an unrelated active generation task.
+服务启动时检测可用 CPU 并行度, 用于视频解码, 编码和滤镜线程参数.
+同一时刻只有一个缓存生成任务运行. 媒体探测和分片校验使用独立且有界的进程名额.
+线程参数表示并行度提示, 不保证固定 CPU 利用率.
 
-The service detects available CPU parallelism at startup, including limits
-reported by the runtime, and uses that value for each generation's video
-decoder, encoder, and filter thread settings. Only one generation runs at a
-time, so background work does not compete for its encoding budget. Probing and
-validation retain bounded process slots. Thread settings are hints, not CPU
-utilization guarantees, and do not change cache identity.
+## 路径安全和索引任务
 
-## Paths and media safety
+数据库保存相对 `related_path`, 浏览器媒体 URL 使用 `/media/<related_path>`.
+服务拒绝路径穿越和非法分隔符. 访问文件前会规范化路径并检查其仍位于 `/media`
+下, 同时核对文件大小与索引值. 播放不会重新计算哈希, 哈希由索引任务更新.
 
-Database paths are relative to the configured folder. The repository rejects traversal components and invalid separators. Before media access, the service canonicalizes the path and verifies it remains under `/media`. It also checks the actual file size against both indexed sizes. Playback does not hash files again; hashing is explicit through the index task.
-
-## Media index task
-
-Only one task runs per process. Task progress and the most recent snapshot are
-kept in memory, so a service restart loses task history. The scan phase completes
-before stale paths are deleted inside a transaction. Hash workers use at most
-eight threads, isolate per-file failures, and write successful hashes in a
-separate transaction. Cancellation is cooperative and the service waits for the
-worker to exit during graceful shutdown.
+同一服务进程只运行一个索引任务. 任务状态和最近一次进度快照保存在内存中,
+重启后不保留. 目录扫描和路径同步在事务中完成; 后续哈希 worker 最多使用 8 个线程,
+隔离单文件错误, 并在独立事务中保存成功结果. 取消操作在 worker 的检查点生效,
+服务正常关闭时会等待 worker 结束.

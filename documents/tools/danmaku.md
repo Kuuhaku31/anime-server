@@ -1,6 +1,8 @@
 # Dandanplay 缓存和 ASS 渲染
 
-`ddp-anime`, `ddp-danmaku` 和 `ddp-match` 获取 Dandanplay 数据并保存原始 JSON. `render-ass` 将已缓存的弹幕渲染为 ASS, 不需要访问 API. 各命令参数和配置优先级见 [命令总览](bin-programs.md#dandanplay-通用选项).
+`ddp-anime`, `ddp-danmaku` 和 `ddp-match` 获取 Dandanplay 数据并保存原始 JSON.
+`render-ass` 将已缓存的弹幕渲染为 ASS, 不需要访问 API.
+参数和环境配置见[命令速查](bin-programs.md#bangumi-和-dandanplay).
 
 ## 缓存目录
 

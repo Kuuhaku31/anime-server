@@ -1,9 +1,8 @@
 
 # Bangumi 动画和剧集表结构
 
-`public.bangumi_anime` 保存 Bangumi 动画字段, `public.bangumi_episode`
-保存动画对应的剧集. 字段取自旧项目 `cache_bgm_pkg_to_db.py` 和
-`a.sql`, 仅保留当前业务使用的数据.
+`public.bangumi_anime` 保存 Bangumi 动画信息,
+`public.bangumi_episode` 保存对应剧集及其动画关系.
 
 ## public.bangumi_anime
 
@@ -94,9 +93,8 @@ CREATE INDEX bangumi_episode_bgm_ani_id_idx
 
 - `bgm` 从 `public.ids.bgm_ani_id` 读取非 NULL 且去重的动画 ID.
 - 每个动画独立事务, 先写动画再写剧集. 剧集 ID 缺失或无效时跳过该条目.
-- 重复 ID 使用 upsert 更新数据和 `update_at`; 不删除 API 本次未返回的旧剧集.
+- 重复 ID 使用 upsert 更新数据和 `update_at`; API 未返回的剧集记录保持不变.
 - 一个动画的 API 分页完整获取后才开始写入. 该动画写入失败时整笔事务回滚,
   程序继续处理后续动画.
-- Bangumi 日期按 `date` 写入. 支持标准 `YYYY-MM-DD` 和旧缓存中的
-  `YYYY-M-D` 日期文本.
-- 数据库 `main` 中的表由部署或数据库管理步骤创建, `bgm` 不自动修改表结构.
+- Bangumi 日期按 `date` 写入. 接受 `YYYY-MM-DD` 和 `YYYY-M-D` 日期文本.
+- 表由数据库管理员预先创建. `bgm` 不自动修改表结构.

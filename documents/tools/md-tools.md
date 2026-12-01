@@ -1,6 +1,7 @@
 # Markdown 和 JSON 工具
 
-这组命令处理 Markdown 标题, `meta` fenced block 和 JSON 路径. 各命令参数和外部依赖见 [命令总览](bin-programs.md#json-和-markdown).
+这组命令处理 Markdown 标题, `meta` fenced block 和 JSON 路径.
+各命令参数和外部依赖见[命令速查](bin-programs.md#markdown-和-json).
 
 ## md2table
 

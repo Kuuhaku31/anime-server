@@ -1,31 +1,36 @@
-# Anime Tool
+# 命令行工具
 
-用于动画数据同步, 媒体索引, Dandanplay 弹幕处理以及 Markdown / JSON 数据处理的工具集.
+`tools/` 提供媒体索引, 动画元数据同步, 弹幕处理和通用数据转换命令.
+工具依赖 `anime-tool-library` 共享库, 配置环境变量和数据目录见
+[环境变量参考](../environment.md).
 
-## 文档
+从仓库根目录运行命令:
 
-- [文档索引](docs/README.md) 和 [全部命令](docs/bin-programs.md)
-- [环境变量配置](../environment.md)
-- 路径扫描: [path](docs/bin/path.md)
-- 媒体索引: [media](docs/bin/media.md)
-- qBittorrent 同步: [qb](docs/bin/qb.md)
-- [逻辑路径数据库架构](docs/database-path-migration.md)
-- [弹幕播放与渲染](docs/danmaku.md), [ODS 导入](docs/ods2pg.md), [Markdown 和 JSON 工具](docs/md-tools.md)
-- [服务构建与部署](../service-deployment.md)
-- [view_watch 页面使用](../view_watch.md)
-
-通过 Cargo 运行命令:
-
-```text
+```sh
 cargo run --bin <命令> -- <参数>
 ```
 
-数据库和 API 凭据等配置请参考各命令文档. 不要将实际凭据提交到仓库.
+完整命令列表见[命令速查](docs/bin-programs.md).
+path, media 和 qb 的详细用法分别见[path](docs/bin/path.md),
+[media](docs/bin/media.md) 和[qb](docs/bin/qb.md); 数据库字段见下方数据表文档.
+运行会修改数据库的命令前, 先核对当前 `.env` 和 `PG_DB`.
 
-## SQL 目录
+## 数据库和 SQL
 
-工具专用 SQL 集中在 `tools/sql/`, 按命令或业务分类存放.
-工具通过 `include_str!` 编译期嵌入 SQL, 运行时不需要额外挂载 SQL 目录.
-动态 SQL 模板只替换已有的表名, 列名和表达式, 数据值仍使用原有参数绑定.
-共享库内部使用的 SQL 保留在 `library/sql/`, 服务专用 SQL 位于
-`servers/media_watch/backend/sql/`.
+工具专用 SQL 位于 `tools/sql/`, 共享库 SQL 位于 `library/sql/`,
+media_watch 服务 SQL 位于 `servers/media_watch/backend/sql/`.
+Rust 在编译时嵌入 SQL, 运行时无需单独部署这些文件.
+查询参数仍通过数据库驱动绑定.
+
+- [路径与媒体索引](docs/database-path.md)
+- [Bangumi 数据表](docs/bangumi-schema.md)
+- [Dandanplay 数据表](docs/dandanplay-schema.md)
+- [Torrent 数据表](docs/torrent-schema.md)
+
+## 工具说明
+
+- [Dandanplay 缓存和 ASS 渲染](docs/danmaku.md)
+- [kg-play 弹幕播放](docs/kg-play.md)
+- [Markdown 和 JSON 工具](docs/md-tools.md)
+- [ODS 导入 PostgreSQL](docs/ods2pg.md)
+- [部署和服务配置](../service-deployment.md)
