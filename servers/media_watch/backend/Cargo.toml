@@ -6,6 +6,7 @@ autotests = false
 
 [dependencies]
 anyhow = "1"
+anime_tool = { package = "anime-tool-library", path = "../../../library" }
 axum = { version = "0.8", features = ["macros"] }
 md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }

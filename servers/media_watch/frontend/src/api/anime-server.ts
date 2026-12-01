@@ -3,7 +3,7 @@
 // 封装 PostgreSQL 媒体接口, 弹幕查询, 缓存管理和稳定句柄资源地址.
 
 import type {
-  CacheBuild, CacheEntry, CacheList, DanmakuComment, MediaConfigs, MediaEntry,
+  CacheBuild, CacheEntry, CacheList, DanmakuComment, MediaConfigs, MediaEntry, MediaIndexTask,
   MediaInfo, PlaybackQuery, WebConfig,
 } from "../state/player-state.ts";
 
@@ -45,6 +45,21 @@ export function getConfig(): Promise<WebConfig> {
 /** 获取数据库中的媒体路径和共享配置, 不触发媒体探测. */
 export function listMedia(): Promise<MediaEntry[]> {
   return request("/api/media");
+}
+
+/** 查询当前或最近一次媒体索引任务. */
+export function getMediaIndexTask(): Promise<MediaIndexTask | undefined> {
+  return request("/api/media/index-task");
+}
+
+/** 提交媒体索引任务并等待后台接受. */
+export function startMediaIndexTask(folderIds: string[]): Promise<MediaIndexTask> {
+  return jsonRequest("/api/media/index-task", { folder_ids: folderIds });
+}
+
+/** 请求取消指定媒体索引任务. */
+export function cancelMediaIndexTask(taskId: string): Promise<MediaIndexTask> {
+  return request(`/api/media/index-task/${encodeURIComponent(taskId)}`, { method: "DELETE" });
 }
 
 /** 按数据库内容 ID 获取单个媒体的实时元数据. */

@@ -16,6 +16,7 @@ mod config;
 mod constants;
 mod db;
 mod models;
+mod media_index;
 mod process;
 mod services;
 mod utils;
@@ -39,9 +40,11 @@ async fn main() -> Result<()> {
     info!("Anime Server listening on http://{addr}");
     let server = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await;
     // 先等待 HTTP 完全停止, 避免清理缓存时仍有请求创建新的写入任务.
+    let media_index = services::media_index().shutdown().await;
     let caches = services::cache().shutdown().await;
     services::database().shutdown().await;
     server?;
+    media_index?;
     caches?;
     info!("Anime Server exited gracefully");
     Ok(())

@@ -6,11 +6,43 @@ The browser and API share the same origin. Service configuration is read from pr
 
 ### `GET /api/config`
 
-Returns the dark-mode default and danmaku display defaults.
+Returns the dark-mode default, danmaku display defaults, and authorized `folder_ids`.
 
 ### `GET /api/media`
 
 Returns indexed media in the configured `FOLDER_IDS`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<folder_id>/<related_path>` path, indexed `file_size`, saved playback `configs`, and a nullable read-only `episode_id`. The endpoint does not scan or probe files.
+
+### `POST /api/media/index-task`
+
+Starts one background scan-and-hash task for the requested authorized folder IDs.
+The service scans all selected folders first, synchronizes paths and removes stale
+path rows in a transaction, then calculates missing media hashes. The media mount
+is read-only; PostgreSQL must allow the index writes described in
+[`database.md`](database.md).
+
+```json
+{ "folder_ids": ["series", "movies"] }
+```
+
+Returns `202` with the task snapshot. Empty, duplicate, or unauthorized IDs return
+`400`. Only one task can run in a service process. A repeated submission while a
+task is active returns `409` with the existing task snapshot instead of starting
+another worker.
+
+### `GET /api/media/index-task`
+
+Returns the current or most recently completed task snapshot, or `204` before any
+task has been submitted in this process. Snapshots include the stage, current
+logical path, selected folder IDs, start/end Unix timestamps, counters, bytes
+read, and a bounded list of per-file failures.
+Task state is memory-only and is lost on service restart.
+
+### `DELETE /api/media/index-task/{task_id}`
+
+Requests cancellation and returns the task snapshot. An unknown task ID returns
+`404`. Cancellation is cooperative: directory traversal and hashing stop at
+their next checkpoint. A path sync already committed before cancellation remains
+in the database; an uncommitted database transaction is rolled back.
 
 ### `GET /api/media/{file_id}/metadata`
 
@@ -105,4 +137,11 @@ Returns `{"status":"ok"}` when the HTTP server is available.
 
 ## Removed routes
 
-There are no scan, rescan, identify, episode-write, server-side danmaku-settings, upstream danmaku, or cache-stop routes. Anime Server does not own those operations.
+There are no identify, episode-write, server-side danmaku-settings, upstream danmaku, or cache-stop routes. The index endpoints only scan and hash media paths; anime identification and danmaku ingestion remain `anime-tool` operations.
+
+## Access control
+
+The API has no built-in authentication. Protect the whole site and especially
+`/api/media/index-task` with a trusted reverse proxy and access control. These
+endpoints read every file under selected media mounts and modify PostgreSQL index
+tables.

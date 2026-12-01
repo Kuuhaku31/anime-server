@@ -8,7 +8,7 @@ use anyhow::{anyhow, Result};
 
 use crate::{
     cache::CacheManager, config::AppConfigManager, constants,
-    db::DatabaseManager, process::ProcessManager,
+    db::DatabaseManager, media_index::MediaIndexManager, process::ProcessManager,
 };
 
 /// 全局应用配置实例.
@@ -19,6 +19,8 @@ static DATABASE: OnceLock<DatabaseManager> = OnceLock::new();
 static CACHE: OnceLock<CacheManager> = OnceLock::new();
 /// 全局进程预算实例.
 static PROCESS: OnceLock<ProcessManager> = OnceLock::new();
+/// 全局媒体索引任务管理器.
+static MEDIA_INDEX: OnceLock<MediaIndexManager> = OnceLock::new();
 
 /// 从环境配置依赖并初始化服务管理器, 不读取或修改数据库 schema.
 pub(crate) async fn initialize() -> Result<()> {
@@ -30,6 +32,11 @@ pub(crate) async fn initialize() -> Result<()> {
         PathBuf::from(constants::VIDEO_ROOT),
     ).await?;
     register(&DATABASE, database, "database")?;
+    register(
+        &MEDIA_INDEX,
+        MediaIndexManager::new(config.postgres.clone(), config.folder_ids.clone()),
+        "media index",
+    )?;
     let processes = register(&PROCESS, ProcessManager::new(config.max_processes, config.max_total_ffmpeg_threads), "process")?;
     register(&CACHE, CacheManager::new(constants::CACHE_DIR.into(), processes).await?, "cache")?;
     Ok(())
@@ -53,6 +60,11 @@ pub(crate) fn cache() -> &'static CacheManager {
 /// 返回唯一进程预算实例.
 pub(crate) fn process() -> &'static ProcessManager {
     PROCESS.get().expect("process manager is not initialized")
+}
+
+/// 返回唯一媒体索引任务管理器.
+pub(crate) fn media_index() -> &'static MediaIndexManager {
+    MEDIA_INDEX.get().expect("media index manager is not initialized")
 }
 
 /// 注册只读单例, 拒绝覆盖任何已经存在的实例.

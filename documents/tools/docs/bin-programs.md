@@ -14,6 +14,8 @@ cargo run --bin <程序名> -- <程序参数>
 `-V` / `--version`.
 `path`, `media` 和 `qb` 不提供 `--help`, 不应将该参数当作
 安全的只读操作. `json_get` 则会将第一个参数当作查询表达式.
+`path` 的目录扫描和 `media` 的哈希索引由 `anime-tool-library` 实现,
+并由 media_watch 的网页索引任务复用.
 
 ## 共用配置
 

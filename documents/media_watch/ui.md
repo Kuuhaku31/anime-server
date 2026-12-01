@@ -16,11 +16,23 @@ The episode ID field accepts a user-entered positive integer. When a media file 
 
 The user can change Canvas visibility, font size, outline width, opacity, scrolling display area, and time offset. `Apply` changes the current page. `Save in browser` stores validated settings in `localStorage`. If browser storage is missing or invalid, the page uses environment defaults returned by `GET /api/config`.
 
-## 3. Media files
+## 3. Media indexing and files
 
-The list contains only complete PostgreSQL index joins from the configured folder. `Refresh library` re-reads the database; it does not scan files. Each row shows path, saved position, and the read-only indexed episode ID. Expanding a row requests metadata on demand and shows duration, format, streams, SHA-256, and file size.
+The indexing controls appear above the media list. Select one or more authorized
+folders, or use `Select all`, then run `Scan paths and calculate hashes`. The
+backend scans the selected folders, synchronizes paths and removes stale path
+rows, then calculates missing media hashes. Progress, current path, byte counts,
+and bounded failure details are shown in the panel. `Cancel task` requests a
+cooperative stop. The browser restores the current task after a page refresh and
+reloads the media list when the task ends.
 
-The user can select video, audio, and subtitle streams, then choose `Select as cache source`. A missing local file or a file size that disagrees with the index is reported instead of being silently re-indexed. To add or refresh index data, run `anime-tool`.
+The list contains only complete PostgreSQL index joins from configured folders.
+`Refresh library` re-reads the database; it does not scan files. Each row shows
+path, saved position, and the read-only indexed episode ID. Expanding a row
+requests metadata on demand and shows duration, format, streams, SHA-256, and
+file size.
+
+The user can select video, audio, and subtitle streams, then choose `Select as cache source`. A missing local file or a file size that disagrees with the index is reported instead of being silently re-indexed.
 
 ## 4. Cache controls
 

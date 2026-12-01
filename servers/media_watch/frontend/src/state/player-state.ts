@@ -103,6 +103,53 @@ export interface WebConfig {
   default_dark_mode: boolean;
   /** 服务端环境变量配置的弹幕默认值. */
   danmaku: DanmakuSettings;
+  /** 允许执行媒体索引的文件夹标识. */
+  folder_ids: string[];
+}
+
+/** 描述媒体索引任务的阶段状态. */
+export interface MediaIndexTask {
+  /** 当前进程内唯一的任务标识. */
+  task_id: string;
+  /** 本次任务选择的文件夹标识. */
+  folder_ids: string[];
+  /** 当前任务状态. */
+  status: "running" | "cancelling" | "completed" | "completed_with_errors" | "failed" | "cancelled";
+  /** 开始时间的 Unix 毫秒数. */
+  started_at: number;
+  /** 结束时间的 Unix 毫秒数, 未结束时为 null. */
+  finished_at: number | null;
+  /** 当前处理阶段. */
+  phase: string;
+  /** 当前处理文件夹标识. */
+  folder_id: string | null;
+  /** 当前处理媒体的逻辑相对路径. */
+  related_path: string | null;
+  /** 当前阶段已处理项目数. */
+  completed: number;
+  /** 当前阶段待处理项目数. */
+  total: number;
+  /** 已读取媒体字节数. */
+  bytes_processed: number;
+  /** 扫描发现的文件数. */
+  paths_scanned: number;
+  /** 新增或更新的数据库路径数. */
+  paths_synced: number;
+  /** 删除的过期路径数. */
+  paths_deleted: number;
+  /** 成功索引的媒体数. */
+  hashes_succeeded: number;
+  /** 失败媒体数. */
+  hashes_failed: number;
+  /** 有限数量的失败详情. */
+  failures: Array<{
+    /** 失败媒体所在的文件夹标识. */
+    folder_id: string;
+    /** 失败媒体的逻辑相对路径. */
+    related_path: string;
+    /** 不含宿主机绝对路径的错误摘要. */
+    message: string;
+  }>;
 }
 
 /** 描述播放器已获取元数据的媒体路径. */

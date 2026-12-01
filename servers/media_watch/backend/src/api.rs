@@ -2,12 +2,12 @@
 // servers/media_watch/backend/src/api.rs
 // 聚合 PostgreSQL 播放服务并公开 HTTP API 契约.
 
-use std::path::{Path as FilePath, PathBuf};
+use std::{collections::HashSet, path::{Path as FilePath, PathBuf}};
 
 use axum::{
     body::Body, extract::{rejection::JsonRejection, Path, Request},
     http::{header, HeaderValue, StatusCode}, response::{IntoResponse, Response},
-    routing::{get, post, put}, Json, Router,
+    routing::{delete, get, post, put}, Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -53,6 +53,16 @@ struct ConfigResponseBody {
     default_dark_mode: bool,
     /// 服务端当前保存的画面弹幕设置.
     danmaku: DanmakuSettings,
+    /// 允许前端选择的媒体文件夹标识.
+    folder_ids: Vec<String>,
+}
+
+/// 描述前端提交的媒体索引文件夹选择.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartMediaIndexRequest {
+    /// 请求扫描并计算哈希的文件夹标识.
+    folder_ids: Vec<String>,
 }
 
 /// 描述媒体列表中数据库登记的单个路径及共享配置.
@@ -104,6 +114,8 @@ pub(crate) fn router() -> Router {
     .route("/api/config", get(get_config))
 
     .route("/api/media", get(list_media))
+    .route("/api/media/index-task", get(get_media_index_task).post(start_media_index_task))
+    .route("/api/media/index-task/{task_id}", delete(cancel_media_index_task))
     .route("/api/media/{file_id}/metadata", get(media_metadata))
     .route("/api/media/configs", put(save_media_configs))
 
@@ -120,7 +132,56 @@ async fn get_config() -> GetConfigResponse {
     Json(ConfigResponseBody {
         default_dark_mode: true,
         danmaku: services::config().danmaku.clone(),
+        folder_ids: services::config().folder_ids.clone(),
     })
+}
+
+/// 返回当前或最近媒体索引任务快照.
+async fn get_media_index_task() -> Result<Response, ApiError> {
+    match services::media_index().snapshot().map_err(ApiError::internal)? {
+        Some(snapshot) => Ok(Json(snapshot).into_response()),
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+/// 验证所选文件夹授权并提交唯一后台索引任务.
+async fn start_media_index_task(
+    input: Result<Json<StartMediaIndexRequest>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(StartMediaIndexRequest { folder_ids }) = input.map_err(ApiError::bad)?;
+    if folder_ids.is_empty() {
+        return Err(ApiError::bad("folder_ids must not be empty"));
+    }
+    let authorized = services::config().folder_ids.iter().collect::<HashSet<_>>();
+    let mut selected = HashSet::new();
+    for folder_id in &folder_ids {
+        if !selected.insert(folder_id) {
+            return Err(ApiError::bad("folder_ids must not contain duplicates"));
+        }
+        if !authorized.contains(folder_id) {
+            return Err(ApiError::bad("folder_ids contains an unauthorized folder ID"));
+        }
+    }
+    match services::media_index().start(folder_ids)
+        .await.map_err(ApiError::internal)?
+    {
+        crate::media_index::StartResult::Started(snapshot) => {
+            Ok((StatusCode::ACCEPTED, Json(snapshot)).into_response())
+        }
+        crate::media_index::StartResult::Existing(snapshot) => {
+            Ok((StatusCode::CONFLICT, Json(snapshot)).into_response())
+        }
+    }
+}
+
+/// 请求取消指定任务并返回其最新状态.
+async fn cancel_media_index_task(
+    Path(task_id): Path<String>,
+) -> Result<Json<crate::media_index::MediaIndexSnapshot>, ApiError> {
+    services::media_index().cancel(&task_id)
+        .map_err(ApiError::internal)?
+        .map(Json)
+        .ok_or_else(|| ApiError::missing("media index task not found"))
 }
 
 /// 只读取当前 folder 已索引路径, 播放配置和只读剧集 ID.

@@ -63,6 +63,7 @@ dependencies = [
 name = "anime-server"
 version = "0.1.0"
 dependencies = [
+ "anime-tool-library",
  "anyhow",
  "axum",
  "md-5 0.10.6",

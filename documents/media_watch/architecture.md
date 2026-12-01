@@ -1,6 +1,6 @@
 # Architecture
 
-Anime Server is a PostgreSQL-backed HLS playback service. It does not own media discovery, content hashing, episode matching, or danmaku ingestion. Those jobs belong to `anime-tool`.
+Anime Server is a PostgreSQL-backed HLS playback service. It offers an explicit media indexing task while episode matching and danmaku ingestion remain `anime-tool` operations.
 
 ## Runtime components
 
@@ -10,23 +10,25 @@ Anime Server is a PostgreSQL-backed HLS playback service. It does not own media 
 | `DatabaseManager` | Own the PostgreSQL pool, validate required schema with read-only queries, list indexed media, update playback fields, and read danmaku |
 | `ProcessManager` | Probe media, manage FFmpeg and ffprobe processes, and enforce resource budgets |
 | `CacheManager` | Own HLS cache handles under `/cache/playback` and coordinate generation, retry, deletion, and shutdown |
+| `MediaIndexManager` | Run one cancellable scan-and-hash task on a blocking worker and retain its in-memory progress snapshot |
 | `api` | Validate request values and connect browser routes to the repositories and managers |
-| Browser frontend | Select indexed media, manage HLS playback, draw Canvas danmaku, and control caches |
+| Browser frontend | Select folders for indexing, monitor tasks, select indexed media, manage HLS playback, draw Canvas danmaku, and control caches |
 
 Managers are process-level `OnceLock` instances. Constructors receive dependencies explicitly. API handlers use getters from `services.rs`; managers do not look up other managers globally.
 
 ## Data flow
 
-1. `anime-tool` indexes paths and full SHA-256 identities in PostgreSQL. Anime Server lists complete `path JOIN path_file JOIN media_file` rows for the IDs in `FOLDER_IDS`.
-2. The browser selects a media path and stream preferences. Anime Server confirms the path in PostgreSQL, checks the local file and its size, and probes the media.
-3. The cache manager identifies a cache by SHA-256, actual stream indices, and cache contract version. FFmpeg publishes validated HLS segments under `/cache`.
-4. The browser loads HLS resources using the opaque cache handle. Playback position and stream preferences are saved to the four permitted columns in `media_file`.
-5. The user enters an episode ID in the danmaku area. Anime Server reads ordered comments from `dandanplay_danmaku`; the same browser result feeds the Canvas overlay and time-synchronized list.
+1. The browser submits authorized folder IDs to `MediaIndexManager`. The manager invokes the shared `anime-tool-library` scan and hash implementation on a blocking worker, updating `path`, `path_file`, and `media_file` in PostgreSQL.
+2. The browser polls the task snapshot. After completion, the media list reloads complete `path JOIN path_file JOIN media_file` rows for IDs in `FOLDER_IDS`.
+3. The browser selects a media path and stream preferences. Anime Server confirms the path in PostgreSQL, checks the local file and its size, and probes the media.
+4. The cache manager identifies a cache by SHA-256, actual stream indices, and cache contract version. FFmpeg publishes validated HLS segments under `/cache`.
+5. The browser loads HLS resources using the opaque cache handle. Playback position and stream preferences are saved to the four permitted columns in `media_file`.
+6. The user enters an episode ID in the danmaku area. Anime Server reads ordered comments from `dandanplay_danmaku`; the same browser result feeds the Canvas overlay and time-synchronized list.
 
 ## Ownership boundaries
 
-- `anime-tool` owns media scanning, file hashes, path associations, episode IDs, and danmaku synchronization.
-- Anime Server reads those records and never attempts to repair or re-index them.
+- `anime-tool-library` owns the shared implementation for path scanning, path synchronization, and media hash calculation. The `path` and `media` CLI commands and Anime Server's index task use the same library logic.
+- Anime Server's task updates only selected folder paths and their media hashes. `anime-tool` remains responsible for identification, episode IDs, and danmaku synchronization.
 - Anime Server writes only `watch_position` and the three stream-index columns.
 - User danmaku display preferences are stored in browser `localStorage`. Server defaults come from environment variables.
 - The Docker named volume `anime-server-cache` owns persistent HLS cache files. `/media` is the only host directory bind mount.
@@ -41,4 +43,13 @@ The version string changes when the encoding or cache contract changes. Old inco
 
 ## Paths and media safety
 
-Database paths are relative to the configured folder. The repository rejects traversal components and invalid separators. Before media access, the service canonicalizes the path and verifies it remains under `/media`. It also checks the actual file size against both indexed sizes. The service does not hash the file again.
+Database paths are relative to the configured folder. The repository rejects traversal components and invalid separators. Before media access, the service canonicalizes the path and verifies it remains under `/media`. It also checks the actual file size against both indexed sizes. Playback does not hash files again; hashing is explicit through the index task.
+
+## Media index task
+
+Only one task runs per process. Task progress and the most recent snapshot are
+kept in memory, so a service restart loses task history. The scan phase completes
+before stale paths are deleted inside a transaction. Hash workers use at most
+eight threads, isolate per-file failures, and write successful hashes in a
+separate transaction. Cancellation is cooperative and the service waits for the
+worker to exit during graceful shutdown.

@@ -148,6 +148,24 @@
           <option value="progress-desc">Playback progress</option>
         </select>
       </label>
+      <section class="media-index-controls" aria-label="Media indexing">
+        <div class="media-index-heading">
+          <strong>Scan and index</strong>
+          <div class="media-index-selection">
+            <label class="media-index-select-all"><input id="media-index-all" type="checkbox" /> Select all</label>
+            <button id="media-index-clear" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="media-index-folders" class="media-index-folders"></div>
+        <div class="media-index-actions">
+          <button id="media-index-start" class="primary-button" type="button">Scan paths and calculate hashes</button>
+          <button id="media-index-cancel" type="button" hidden>Cancel task</button>
+        </div>
+        <progress id="media-index-progress" class="media-index-progress" max="1" value="0" hidden></progress>
+        <p id="media-index-status" class="media-index-status" role="status">Loading media folders...</p>
+        <p id="media-index-details" class="media-index-details"></p>
+        <ol id="media-index-failures" class="media-index-failures" aria-label="Indexing failures"></ol>
+      </section>
       <div id="files" class="files-list" aria-label="Media files"></div>
     </section>
     <section class="panel cache-panel" aria-label="Cache tasks">
