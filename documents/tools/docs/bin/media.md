@@ -20,6 +20,7 @@ Windows 盘符路径在 Linux/WSL 下按 `/mnt/<drive>/...` 映射. 每个 ID �
 - 复用 Path File 中已有 SHA-256. 缺失 SHA-256 时计算完整 SHA-256 和前 16 MiB MD5.
 - 已有 SHA-256 但缺少 MD5 或 Media File 时只计算前 16 MiB MD5.
 - 完整内容元数据已存在时不读取文件.
+- 多个文件使用独立线程并行计算哈希, 线程数取可用 CPU 数, 待处理文件数和 8 的最小值; 单个文件仍按顺序读取. 每个线程使用独立缓冲区和进度条.
 - upsert `path_file` 和 `media_file`. 更新时保留 Dandanplay ID, `offset`, `watch_position` 和流索引.
 - 单个文件读取或校验失败时记录错误并继续处理其他文件. 成功项仍会提交, 最终有失败时命令返回非零状态.
 

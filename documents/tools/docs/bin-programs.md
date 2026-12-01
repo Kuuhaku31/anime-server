@@ -173,7 +173,7 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [media](bin/media.md)
 
-为指定文件夹的媒体文件补充哈希和媒体元数据.
+并行计算指定文件夹媒体文件的哈希, 补充媒体元数据.
 
 ### [scan-files](../../../tools/bin/scan-files.rs)
 

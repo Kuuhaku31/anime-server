@@ -2,7 +2,7 @@
 // tools/bin/media.rs
 // 从逻辑路径表补齐媒体文件哈希和媒体内容元数据.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Mutex, thread};
 use anyhow::{Context, Result, bail};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use postgres::Row;
@@ -11,6 +11,8 @@ use anime_tool::kg::{logical_path::{LogicalPath, MediaFolders}, utils::{self, Md
 
 /// 单次数据库请求的最大记录数.
 const DB_BATCH_SIZE: usize = 1000;
+/// 同时计算哈希的最大线程数, 限制磁盘并发和缓冲区占用.
+const MAX_HASH_THREADS: usize = 8;
 
 /// 描述从 Path 表读取的一条待处理媒体记录.
 struct MediaCandidate {
@@ -61,44 +63,83 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
-    let mut candidates = rows.iter().map(read_candidate).collect::<Result<Vec<_>>>()?;
+    let candidates = rows.iter().map(read_candidate).collect::<Result<Vec<_>>>()?;
     let display = MultiProgress::new();
     let progress = display.add(utils::progress_bar(
         candidates.len(),
         utils::SYNC_PROGRESS_TEMPLATE,
         Some("检查媒体文件"),
     )?);
-    let bytes = display.add(utils::progress_bar(
-        0,
+    let thread_count = thread::available_parallelism()
+        .context("读取系统可用线程数失败")?.get().min(MAX_HASH_THREADS).min(candidates.len());
+    let queue = Mutex::new(candidates.into_iter().enumerate());
+    let results = Mutex::new(Vec::new());
+    let style = ProgressStyle::with_template(
         "{spinner:.green} [{elapsed_precise}] {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes} {bytes_per_sec} ETA {eta}",
-        None,
-    )?);
-    bytes.set_style(ProgressStyle::with_template(
-        "{spinner:.green} [{elapsed_precise}] {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes} {bytes_per_sec} ETA {eta}",
-    )?);
-    let mut buffer = vec![0u8; utils::FILE_BUFFER_SIZE];
-    let mut indexed = Vec::new();
-    let mut failed = 0usize;
-
-    for candidate in candidates.drain(..) {
-        let display_path = format!(
-            "{}/{}",
-            candidate.logical.folder_id,
-            candidate.logical.related_path
-        );
-        let result = index_candidate(candidate, &folders, &mut buffer, &bytes);
-        match result {
-            Ok(record) => indexed.push(record),
-            Err(error) => {
-                progress.suspend(|| {
-                    eprintln!("跳过媒体文件 {display_path}: {error:#}");
-                });
-                failed += 1;
+    )?;
+    let bars = (0..thread_count).map(|_| {
+        let bar = display.add(ProgressBar::new(0));
+        bar.set_style(style.clone());
+        bar
+    }).collect::<Vec<_>>();
+    println!("媒体哈希并行线程数: {thread_count}");
+    thread::scope(|scope| -> Result<()> {
+        let mut handles = Vec::with_capacity(thread_count);
+        for bytes in bars {
+            let queue = &queue;
+            let results = &results;
+            let folders = &folders;
+            let progress = &progress;
+            let display = &display;
+            handles.push(thread::Builder::new().spawn_scoped(scope, move || -> Result<()> {
+                let mut buffer = vec![0u8; utils::FILE_BUFFER_SIZE];
+                loop {
+                    let next = queue.lock()
+                        .map_err(|_| anyhow::anyhow!("媒体任务队列锁异常"))?.next();
+                    let Some((index, candidate)) = next else { break; };
+                    let display_path = format!(
+                        "{}/{}",
+                        candidate.logical.folder_id,
+                        candidate.logical.related_path
+                    );
+                    bytes.reset();
+                    bytes.set_length(0);
+                    bytes.set_message(format!("检查文件 {display_path}"));
+                    let result = index_candidate(candidate, folders, &mut buffer, &bytes);
+                    if let Err(error) = &result {
+                        display.suspend(|| {
+                            eprintln!("跳过媒体文件 {display_path}: {error:#}");
+                        });
+                    }
+                    results.lock().map_err(|_| anyhow::anyhow!("媒体结果列表锁异常"))?
+                        .push((index, result));
+                    progress.inc(1);
+                }
+                bytes.finish_and_clear();
+                Ok(())
+            }).context("启动媒体哈希线程失败")?);
+        }
+        let mut error = None;
+        for handle in handles {
+            let result = handle.join().map_err(|_| anyhow::anyhow!("媒体哈希线程异常退出"))
+                .and_then(|result| result);
+            if error.is_none() {
+                error = result.err();
             }
         }
-        progress.inc(1);
+        if let Some(error) = error { return Err(error); }
+        Ok(())
+    })?;
+    let mut results = results.into_inner().map_err(|_| anyhow::anyhow!("媒体结果列表锁异常"))?;
+    results.sort_unstable_by_key(|(index, _)| *index);
+    let mut indexed = Vec::new();
+    let mut failed = 0usize;
+    for (_, result) in results {
+        match result {
+            Ok(record) => indexed.push(record),
+            Err(_) => failed += 1,
+        }
     }
-    bytes.finish_and_clear();
     progress.finish_with_message("媒体文件检查完成");
 
     write_indexed(&mut db, &indexed)?;
