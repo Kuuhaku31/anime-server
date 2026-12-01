@@ -6,14 +6,14 @@ use anyhow::{Context, Result, bail};
 use postgres::Client;
 use serde::Serialize;
 
+use crate::dandanplay::DdpEpiId;
+
 /// 使用红, 绿, 蓝三个 8 位通道表示颜色.
 pub type ColorDataU8 = [u8; 3];
 
 pub(crate) fn color_to_i32(color: ColorDataU8) -> i32 {
     (i32::from(color[0]) << 16) | (i32::from(color[1]) << 8) | i32::from(color[2])
 }
-
-pub type DdpEpiId = u64;
 
 pub const DANMAKU_COMMENT_MODE_DEFAULT: u8 = 1;
 

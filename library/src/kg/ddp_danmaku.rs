@@ -8,8 +8,8 @@ use anyhow::{Context, Result, bail};
 use postgres::Client;
 use serde_json::Value;
 
-use crate::danmaku::{self, DANMAKU_COMMENT_MODE_DEFAULT, DanmakuComment, DdpEpiId};
-use crate::dandanplay::DdpApiClient;
+use crate::danmaku::{self, DANMAKU_COMMENT_MODE_DEFAULT, DanmakuComment};
+use crate::dandanplay::{DdpApiClient, DdpEpiId};
 
 use super::utils;
 
