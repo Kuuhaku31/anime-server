@@ -76,8 +76,13 @@ fn run() -> Result<()> {
                 return Err(error);
             }
         };
-        for (id, feed) in feeds {
-            let result = feed.and_then(|feed| {
+        // 抓取失败的订阅不在返回集合中, 补齐失败计数和写入阶段进度.
+        let skipped = batch.len() - feeds.len();
+        failed += skipped;
+        progress.inc(skipped as u64);
+        for feed in feeds {
+            let id = feed.id;
+            let result = (|| -> Result<usize> {
                 progress.set_message(format!("写入蜜柑 RSS {id}, {} 个种子", feed.torrents.len()));
                 let id = i32::try_from(id).context("mikan_rss_id 超出 PostgreSQL integer 范围")?;
                 let mut tx = db.transaction().context("开始订阅事务失败")?;
@@ -90,7 +95,7 @@ fn run() -> Result<()> {
                 }
                 tx.commit().context("提交订阅事务失败")?;
                 Ok(feed.torrents.len())
-            });
+            })();
             match result {
                 Ok(count) => { success += 1; item_count += count; }
                 Err(error) => {

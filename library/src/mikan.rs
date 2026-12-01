@@ -2,7 +2,7 @@
 // library/src/mikan.rs
 // 提供蜜柑 RSS 请求解析和频道及种子信息的共享数据模型.
 
-use std::{thread, time::Duration};
+use std::{collections::HashSet, thread, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
@@ -162,34 +162,47 @@ pub fn mikan_rss_fetch_feed(client: &HttpClient, base: &Url, id: MikanRssId) -> 
 }
 
 
-/// 有界并发抓取订阅并按输入顺序返回各项结果, 每项完成后推进可选进度条.
-/// 单项请求或解析失败保留在对应结果中, 工作线程异常则返回整体错误.
+/// 有界并发抓取订阅并返回按订阅 ID 去重的成功结果, 每项完成后推进可选进度条.
+/// 单项请求或解析失败记录错误并跳过, 工作线程异常则返回整体错误.
 pub fn mikan_rss_fetch_feeds(
     client: &HttpClient,
     base: &Url,
     ids: &[MikanRssId],
     process_bar: Option<&ProgressBar>,
-) -> Result<Vec<(MikanRssId, Result<MikanRssFeed>)>> {
-    let mut feeds = Vec::with_capacity(ids.len());
+) -> Result<HashSet<MikanRssFeed>>
+{
+    let mut feeds = HashSet::with_capacity(ids.len());
     for batch in ids.chunks(MIKAN_RSS_FETCH_CONCURRENCY) {
+
         let results = thread::scope(|scope| {
             let workers: Vec<_> = batch.iter().map(|&id| {
                 scope.spawn(move || {
                     let result = mikan_rss_fetch_feed(client, base, id)
-                        .with_context(|| format!("获取蜜柑 RSS {id} 失败"));
-                    if let Some(progress) = process_bar {
-                        progress.inc(1);
-                    }
-                    (id, result)
+                    .with_context(|| format!("获取蜜柑 RSS {id} 失败"));
+
+                    if let Some(progress) = process_bar { progress.inc(1) } // 更新进度条
+
+                    result
                 })
             }).collect();
+
             // 全部线程均完成回收后再传播异常, 避免未回收线程的 panic 逃逸.
             let results: Vec<_> = workers.into_iter().map(|worker| {
                 worker.join().map_err(|_| anyhow::anyhow!("蜜柑 RSS 抓取线程异常退出"))
             }).collect();
             results.into_iter().collect::<Result<Vec<_>>>()
         })?;
-        feeds.extend(results);
+
+        // 将本批次抓取到的 RSS feed 插入到总集合中
+        for r in results {
+            match r {
+                Ok(f) => feeds.insert(f),
+                Err(e) => {
+                    eprintln!("解析 RSS feed 失败: {:?}", e);
+                    continue
+                }
+            };
+        }
     }
     Ok(feeds)
 }
