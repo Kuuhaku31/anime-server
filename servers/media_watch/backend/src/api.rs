@@ -332,7 +332,7 @@ fn identify_with_ddp(source: crate::db::IdentificationSource) -> anyhow::Result<
 }
 
 /// 从共享环境配置创建在线识别和弹幕同步使用的签名客户端.
-fn ddp_client() -> anyhow::Result<anime_tool::kg::utils::DdpApiClient> {
+fn ddp_client() -> anyhow::Result<anime_tool::dandanplay::DdpApiClient> {
     use anyhow::{ensure, Context};
     let appid = std::env::var("ANIME_TOOL_APPID").context("ANIME_TOOL_APPID is required")?;
     let secret = std::env::var("ANIME_TOOL_APPSECRET").context("ANIME_TOOL_APPSECRET is required")?;
@@ -348,8 +348,8 @@ fn ddp_client() -> anyhow::Result<anime_tool::kg::utils::DdpApiClient> {
         Err(error) => return Err(error.into()),
     };
     ensure!(timeout > 0, "REQUEST_TIMEOUT must be positive");
-    anime_tool::kg::utils::DdpApiClient::new(
-        appid, secret, std::time::Duration::from_secs(timeout), &base,
+    anime_tool::dandanplay::DdpApiClient::new(
+        appid, secret, std::time::Duration::from_secs(timeout), &base, std::time::Duration::ZERO,
     )
 }
 

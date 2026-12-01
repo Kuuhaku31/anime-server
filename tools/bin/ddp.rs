@@ -31,10 +31,9 @@ fn run() -> Result<()> {
     // 参数解析
     let cli = Cli::parse();
     let env = utils::EnvConfig::load(false)?;
-    let config = env.ddp()?;
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
-    let ddp_client = utils::DdpApiClient::new(appid, appsecret, config.timeout, &config.api_base)?;
+    let ddp_client = env.ddp(appid, appsecret)?;
 
     // 数据库准备
     #[allow(non_snake_case)]
@@ -68,9 +67,9 @@ fn run() -> Result<()> {
 
         P.inc(1); // 更新进度条, 表示已处理一个元素
 
-        if index + 1 < ids.len() && !config.delay.is_zero() {
+        if index + 1 < ids.len() && !ddp_client.delay().is_zero() {
             P.set_message("等待下一次 API 请求");
-            thread::sleep(config.delay);
+            thread::sleep(ddp_client.delay());
         }
     }
     P.finish_with_message("Dandanplay 同步完成");

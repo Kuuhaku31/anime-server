@@ -21,3 +21,5 @@ pub mod qbittorrent;
 pub mod postgres;
 
 pub mod kg;
+
+pub mod dandanplay;

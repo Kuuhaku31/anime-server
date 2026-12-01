@@ -7,10 +7,11 @@ use chrono::NaiveDateTime;
 use postgres::Client;
 use serde_json::Value;
 
+use crate::dandanplay::DdpApiClient;
 use crate::kg::utils;
 
 /// 获取并完整解析动画详情, 事务化写入动画和剧集并返回剧集数量.
-pub fn sync_package(client: &utils::DdpApiClient, db: &mut Client, anime_id: i64) -> Result<usize> {
+pub fn sync_package(client: &DdpApiClient, db: &mut Client, anime_id: i64) -> Result<usize> {
     let package = fetch_package(client, anime_id)?;
     write_package(db, &package)?;
     Ok(package.episodes.len())
@@ -18,7 +19,7 @@ pub fn sync_package(client: &utils::DdpApiClient, db: &mut Client, anime_id: i64
 
 /// 优先查询本地剧集所属动画, 缺失时移除剧集 ID 的末四位, 校验归属后事务同步完整动画包.
 pub fn sync_episode_package(
-    client: &utils::DdpApiClient, db: &mut Client, episode_id: i64,
+    client: &DdpApiClient, db: &mut Client, episode_id: i64,
 ) -> Result<(i64, usize)> {
     if episode_id <= 0 { bail!("ddp_epi_id 必须是正的 int64"); }
     let anime_id = db.query_opt(
@@ -56,7 +57,7 @@ struct DandanPlayEpisode {
 }
 
 /// 获取并严格解析一个动画的 API 响应, 完整解析后才允许写入.
-fn fetch_package(client: &utils::DdpApiClient, anime_id: i64) -> Result<DandanPlayAnimePackage> {
+fn fetch_package(client: &DdpApiClient, anime_id: i64) -> Result<DandanPlayAnimePackage> {
     let body = client.anime(anime_id).with_context(|| format!("请求动画 {anime_id} 失败"))?;
     let response: Value = serde_json::from_str(&body).with_context(|| format!("解析动画 {anime_id} 的 JSON 响应失败"))?;
     if response.get("success").and_then(Value::as_bool) != Some(true)

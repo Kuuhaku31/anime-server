@@ -9,6 +9,7 @@ use postgres::Client;
 use serde_json::Value;
 
 use crate::danmaku::{self, DANMAKU_COMMENT_MODE_DEFAULT, DanmakuComment, DdpEpiId};
+use crate::dandanplay::DdpApiClient;
 
 use super::utils;
 
@@ -16,7 +17,7 @@ type DanmakuCommentDTO = (DanmakuComment, Option<String>); // 包含 DanmakuComm
 
 
 /// 按正整数剧集 ID 请求完整弹幕并事务 upsert, 不要求本地已有剧集元数据.
-pub fn sync_episode(client: &utils::DdpApiClient, db: &mut Client, episode_id: DdpEpiId) -> Result<u64> {
+pub fn sync_episode(client: &DdpApiClient, db: &mut Client, episode_id: DdpEpiId) -> Result<u64> {
     let body = client.danmaku(episode_id, 0).with_context(|| format!("获取剧集 {episode_id} 的弹幕失败"))?;
     let comments = parse_response(&body)?;
     upsert_comments_to_db(db, episode_id, &comments)

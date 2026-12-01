@@ -32,10 +32,9 @@ fn run() -> Result<()> {
     }
 
     let env = utils::EnvConfig::load(false)?;
-    let config = env.ddp()?;
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
-    let client = utils::DdpApiClient::new(appid, appsecret, config.timeout, &config.api_base)?;
+    let client = env.ddp(appid, appsecret)?;
     let mut db = env.connect_configured()?;
 
     // 不依赖 ids 表, 动画和剧集任一写入失败时回滚整个动画包.

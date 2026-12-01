@@ -4,7 +4,7 @@
 
 use std::{path::Path, thread};
 
-use anime_tool::{cli::CommonArgs, kg::utils};
+use anime_tool::{cli::CommonArgs, dandanplay::DdpApiClient, kg::utils};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use postgres::{Client, Row, Statement};
@@ -42,10 +42,9 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
-    let config = env.ddp()?;
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;
-    let client = utils::DdpApiClient::new(appid, appsecret, config.timeout, &config.api_base)?;
+    let client = env.ddp(appid, appsecret)?;
     let update = db.prepare(include_str!("../sql/media/update_identification.sql"))
         .context("准备更新媒体剧集 ID 失败")?;
     let progress = utils::progress_bar(rows.len(), utils::SYNC_PROGRESS_TEMPLATE, None)?;
@@ -62,8 +61,8 @@ fn run() -> Result<()> {
             }
         }
         progress.inc(1);
-        if index + 1 < rows.len() && !config.delay.is_zero() {
-            thread::sleep(config.delay);
+        if index + 1 < rows.len() && !client.delay().is_zero() {
+            thread::sleep(client.delay());
         }
     }
     progress.finish_with_message("媒体识别完成");
@@ -76,7 +75,7 @@ fn run() -> Result<()> {
 
 /// 从逻辑路径提取无扩展名的文件名, 匹配后仅更新仍为 NULL 的记录.
 fn identify(
-    client: &utils::DdpApiClient, db: &mut Client, update: &Statement, row: &Row,
+    client: &DdpApiClient, db: &mut Client, update: &Statement, row: &Row,
 ) -> Result<Option<i64>> {
     let path: &str = row.try_get("related_path").context("读取媒体相对路径失败")?;
     let result = (|| {
