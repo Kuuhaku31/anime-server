@@ -10,17 +10,10 @@ use serde_json::Value;
 
 use super::utils;
 
-/// 确认剧集存在后请求完整弹幕, 完整解析后在单个事务中 upsert.
+/// 按正整数剧集 ID 请求完整弹幕并事务 upsert, 不要求本地已有剧集元数据.
 pub fn sync_episode(client: &utils::DdpApiClient, db: &mut Client, episode_id: i64) -> Result<u64> {
     if episode_id <= 0 {
         bail!("ddp_epi_id 必须是正的 int64");
-    }
-    let episode_exists: bool = db.query_one(
-        "SELECT EXISTS (SELECT 1 FROM public.dandanplay_episode WHERE ddp_epi_id = $1)",
-        &[&episode_id],
-    ).context("查询 Dandanplay 剧集是否存在失败")?.get(0);
-    if !episode_exists {
-        bail!("数据库中不存在 Dandanplay 剧集 {episode_id}");
     }
     let body = client.danmaku(episode_id, 0)
         .with_context(|| format!("获取剧集 {episode_id} 的弹幕失败"))?;

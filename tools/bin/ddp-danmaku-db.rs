@@ -3,7 +3,7 @@
 // 获取单集 Dandanplay 弹幕并调用共享库写入 PostgreSQL.
 
 use anime_tool::{cli::CommonArgs, kg::{ddp_danmaku, utils}};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::Parser;
 
 /// 单集弹幕数据库同步参数.
@@ -25,7 +25,7 @@ fn main() {
     }
 }
 
-/// 保留命令行配置和缺失剧集行为, 复用共享弹幕同步逻辑.
+/// 读取命令行配置并同步弹幕, 不查询或创建本地剧集元数据.
 fn run() -> Result<()> {
     let cli = Cli::parse();
     if cli.ddp_epi_id <= 0 {
@@ -33,14 +33,6 @@ fn run() -> Result<()> {
     }
     let env = utils::EnvConfig::load(false)?;
     let mut db = env.connect_configured()?;
-    let episode_exists: bool = db.query_one(
-        "SELECT EXISTS (SELECT 1 FROM public.dandanplay_episode WHERE ddp_epi_id = $1)",
-        &[&cli.ddp_epi_id],
-    ).context("查询 Dandanplay 剧集是否存在失败")?.get(0);
-    if !episode_exists {
-        println!("数据库中不存在 Dandanplay 剧集 {}, 结束弹幕同步", cli.ddp_epi_id);
-        return Ok(());
-    }
     let ddp_config = env.ddp()?;
     let file_config = cli.common.load_config()?;
     let (appid, appsecret) = cli.common.credentials(&file_config)?;

@@ -127,10 +127,11 @@ cargo run --bin <程序名> -- <程序参数>
 
 ### [ddp-danmaku-db](../../../tools/bin/ddp-danmaku-db.rs)
 
-- 功能: 先检查剧集是否存在, 再获取并解析单集弹幕, 事务化 upsert 到数据库;
+- 功能: 根据剧集 ID 获取并解析单集弹幕, 事务化 upsert 到数据库,
+  不要求本地剧集表存在对应记录;
   不删除本次响应中缺失的历史弹幕.
 - 输入参数: `<ddp_epi_id>` 必须为正整数; 接受 Dandanplay 通用选项.
-- 外部组件: PostgreSQL `main` 的 `dandanplay_episode` 和 `dandanplay_danmaku`;
+- 外部组件: `PG_DB` 指定的 PostgreSQL 数据库中的 `dandanplay_danmaku`;
   Dandanplay 弹幕 API; `.env` 和可选 JSON 配置文件.
 
 ### [ddp-match](../../../tools/bin/ddp-match.rs)

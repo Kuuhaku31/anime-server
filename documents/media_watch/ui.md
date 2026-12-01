@@ -45,6 +45,9 @@ content, time, mode, color, sender, and comment ID.
 
 The user can change Canvas visibility, font size, outline width, opacity, scrolling display area, and time offset. `Apply` changes the current page. `Save in browser` stores validated settings in `localStorage`. If browser storage is missing or invalid, the page uses environment defaults returned by `GET /api/config`.
 
+The opacity number input uses a `0.1` step for its spinner and arrow keys,
+within the existing `0.1..1` range.
+
 ## 3. Media indexing and files
 
 `Scan media` beside `Refresh library` scans the single mounted folder, synchronizes

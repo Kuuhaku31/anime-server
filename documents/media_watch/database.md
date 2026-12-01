@@ -81,6 +81,11 @@ content, and timestamp. Rows absent from the response are not deleted.
 The runtime account needs `INSERT` and `UPDATE` for those writes in addition to
 the existing read access. Successful commits are re-read through the regular
 database query so both UI views display saved data, not an unsaved API response.
+The danmaku table has no episode foreign key. Synchronization does not query
+`dandanplay_episode` for existence and can save comments before local metadata
+is available. HTTP refresh still requires a media association in the configured
+folder; this is an authorization check, not an episode-metadata requirement.
+Deleting episode metadata no longer cascades to danmaku records.
 
 Episode updates modify only `ddp_epi_id` and require an authorized indexed
 path. Online identification verifies the requested path still points to the

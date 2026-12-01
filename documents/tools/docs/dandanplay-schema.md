@@ -107,7 +107,8 @@ ALTER TABLE public.media_file
 | `update_at` | `timestamptz` | 否 | `CURRENT_TIMESTAMP` | 最近一次同步时间 |
 
 主键为 `(ddp_epi_id, cid)`, 避免假设关联弹幕在不同剧集间 ID 全局唯一.
-剧集外键使用 `ON DELETE CASCADE`. 时间线索引为
+`ddp_epi_id` 不设置剧集外键, 允许保存尚未写入本地剧集表的弹幕,
+删除本地剧集不会级联删除弹幕. 时间线索引为
 `(ddp_epi_id, appear_time, cid)`. `p` 无效时保留 `raw_p`,
 `appear_time` 和 `user_id` 写 NULL, `mode` 和 `color` 使用默认值.
 
@@ -123,11 +124,6 @@ CREATE TABLE public.dandanplay_danmaku (
     raw_p text,
     update_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT dandanplay_danmaku_pkey PRIMARY KEY (ddp_epi_id, cid),
-    CONSTRAINT dandanplay_danmaku_episode_fk
-        FOREIGN KEY (ddp_epi_id)
-        REFERENCES public.dandanplay_episode (ddp_epi_id)
-        ON UPDATE NO ACTION
-        ON DELETE CASCADE,
     CONSTRAINT dandanplay_danmaku_cid_nonnegative CHECK (cid >= 0),
     CONSTRAINT dandanplay_danmaku_time_range
         CHECK (appear_time IS NULL OR appear_time >= 0),
@@ -140,9 +136,10 @@ CREATE INDEX dandanplay_danmaku_timeline_idx
     ON public.dandanplay_danmaku (ddp_epi_id, appear_time, cid);
 ```
 
-实际建表 SQL 为 `src/kg/sql/ddp/create_danmaku.sql`.
+上述 SQL 描述当前弹幕表结构, 服务和同步命令不自动建表或修改约束.
 命令 `cargo run --bin ddp-danmaku-db -- <ddp_epi_id>` 同步单集弹幕.
-它按 `(ddp_epi_id, cid)` upsert, 更新已有弹幕但不删除 API 本次未返回的记录.
+它不再预先查询剧集表, 按 `(ddp_epi_id, cid)` upsert,
+更新已有弹幕但不删除 API 本次未返回的记录.
 
 ## 同步行为
 

@@ -39,7 +39,7 @@ The old `file` table is removed. Its MD5 and byte count are stored on `media_fil
 
 ### Domain tables
 
-Bangumi, Dandanplay, Mikan, `ids`, and `watch_episode` retain their existing business data. The Dandanplay episode and danmaku relationship uses `ON DELETE CASCADE`. Cross-domain IDs and the `media_file.ddp_epi_id` sentinel do not gain foreign keys. `mikan_rss.update_datetime` is non-null with a current-time default.
+Bangumi, Dandanplay, Mikan, `ids`, and `watch_episode` retain their existing business data. The historical migration used `ON DELETE CASCADE` for the episode-to-danmaku relationship; that danmaku foreign key has since been removed. Danmaku can now exist without local episode metadata and is not deleted when episode metadata is removed. Do not rerun the historical migration to change the current schema. Cross-domain IDs and the `media_file.ddp_epi_id` sentinel do not gain foreign keys. `mikan_rss.update_datetime` is non-null with a current-time default.
 
 ## Commands
 

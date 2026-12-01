@@ -122,6 +122,10 @@ response before upserting `(ddp_epi_id, cid)` in a single transaction. Comments
 absent from the response are retained. Empty successful responses preserve
 existing rows.
 
+Local episode metadata is not required: the danmaku table has no episode foreign
+key, and synchronization does not pre-check `dandanplay_episode`. The indexed
+media association in `MEDIA_FOLDER_ID` remains required for authorization.
+
 On success, queries PostgreSQL again and returns the same array format as GET.
 Configuration, upstream, parsing, or write failures return `422` and are logged;
 failed writes roll back, leaving previous comments intact. A post-commit read
