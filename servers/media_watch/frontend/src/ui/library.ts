@@ -392,38 +392,29 @@ export class Library extends EventTarget {
 
   /** 创建一个可独立展开的路径条目及可选详情. */
   private row(file: MediaEntry, duplicates: ReadonlySet<string>): HTMLDetailsElement {
-    const { path, file_id: fileId, configs } = file;
+    const { path, file_id: fileId } = file;
     const expanded = this.expanded.has(path);
     const info = this.metadata.get(fileId) ?? null;
     const selection = this.selections.get(path) ?? null;
     const row = document.createElement("details");
-    row.className = `file-row${path === this.active ? " active" : ""}${path === this.sourcePath ? " selected" : ""}`;
+    row.className = `file-row ${file.episode_id !== null ? "matched" : "unmatched"}${path === this.active ? " active" : ""}${path === this.sourcePath ? " selected" : ""}`;
     row.dataset.filePath = path;
     row.open = expanded;
 
     const summary = document.createElement("summary");
     summary.dataset.path = path;
-    summary.setAttribute("aria-label", `${expanded ? "Collapse" : "Expand"} ${fileName(file)}`);
+    const titles = [file.anime_title, file.episode_number, file.episode_title]
+      .filter((value) => value != null && value.trim() !== "").join(" / ");
+    const episode = file.episode_id === null ? null : titles || `Episode ${file.episode_id}`;
+    summary.setAttribute("aria-label", `${expanded ? "Collapse" : "Expand"} ${episode ? `${episode} / ` : ""}${fileName(file)}`);
     const name = document.createElement("strong");
-    name.textContent = duplicates.has(fileName(file)) ? path : fileName(file);
-    name.title = path;
+    name.textContent = episode ?? (duplicates.has(fileName(file)) ? path : fileName(file));
+    name.title = episode ?? path;
     const detail = document.createElement("span");
     detail.className = "file-summary-meta";
-    const position = configs.position === null ? "Not watched" : `Watched ${formatTime(configs.position)}`;
-    detail.textContent = info
-      ? `${formatTime(info.metadata.duration)} / ${info.metadata.format} / ${position}` : position;
-    if (file.episode_id !== null) detail.textContent += ` / Episode ${file.episode_id}`;
-    detail.title = detail.textContent;
+    detail.textContent = episode ? fileName(file) : "该文件未匹配到剧集";
+    detail.title = episode ? path : detail.textContent;
     summary.append(name, detail);
-    const titles = [file.anime_title, file.episode_number, file.episode_title]
-      .filter((value) => value != null && value !== "").join(" / ");
-    if (titles || file.episode_id !== null) {
-      const episodeTitle = document.createElement("span");
-      episodeTitle.className = "file-summary-meta file-episode-title";
-      episodeTitle.textContent = titles || "Episode metadata unavailable locally";
-      episodeTitle.title = episodeTitle.textContent;
-      summary.append(episodeTitle);
-    }
     row.append(summary);
 
     if (expanded) row.append(this.details(file, info, selection));

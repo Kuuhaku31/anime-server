@@ -26,8 +26,14 @@ task after a page refresh and reloads the media list when the task ends.
 
 The list contains only complete PostgreSQL index joins for the configured folder ID.
 `Refresh library` re-reads the database; it does not scan files. Each row shows
-path, saved position, indexed episode ID, and available local season title,
-episode number, and episode title. Missing local metadata is reported.
+the season title, episode number, and episode title as the primary text when an
+episode ID is associated, with the filename shown secondarily. If local episode
+metadata is missing, the ID is the primary text. Collapsed rows have the same
+compact height and exactly two single-line text fields. Unassociated files show
+the filename followed by `该文件未匹配到剧集`. Playback and technical details
+are shown only after expansion.
+Matched rows use green accents and unmatched rows use amber accents. These
+colors remain distinct from playback and cache-source selection highlights.
 Expanding a row allows saving a positive episode ID or clearing it with an empty
 value, and offers online identification of that particular path. Failed or
 unmatched recognition preserves the association. Changes apply to all paths

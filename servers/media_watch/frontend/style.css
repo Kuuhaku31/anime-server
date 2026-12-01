@@ -19,6 +19,7 @@
   --success: #16794c;
   --success-soft: #eaf7ef;
   --success-border: #b6dfc6;
+  --unmatched: #956009;
   --shadow: 0 16px 40px rgba(29, 40, 70, 0.08);
 }
 :root[data-theme="dark"] {
@@ -36,6 +37,7 @@
   --success: #75d6a5;
   --success-soft: #152c24;
   --success-border: #2b5945;
+  --unmatched: #e7b65f;
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
 }
 body {
@@ -221,13 +223,30 @@ main {
   border-radius: 9px;
   background: color-mix(in srgb, var(--panel) 95%, var(--button));
 }
+/* 匹配状态使用独立配色, 保留播放和缓存源的选中提示. */
+.file-row.matched {
+  border-color: var(--success-border);
+  background: color-mix(in srgb, var(--panel) 65%, var(--success-soft));
+}
+.file-row.unmatched {
+  border-color: color-mix(in srgb, var(--unmatched) 35%, var(--border));
+  background: color-mix(in srgb, var(--panel) 95%, var(--unmatched));
+}
+.file-row.matched > summary strong {
+  color: var(--success);
+}
+.file-row.unmatched > summary strong {
+  color: var(--unmatched);
+}
 .file-row > summary {
-  min-height: 48px;
+  box-sizing: border-box;
+  height: 46px;
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-rows: 17px 15px;
   align-items: center;
-  gap: 4px 8px;
-  padding: 10px;
+  gap: 2px 6px;
+  padding: 6px 8px;
   cursor: pointer;
   list-style: none;
 }
@@ -284,10 +303,11 @@ main {
   text-overflow: ellipsis;
   color: var(--muted);
   font-size: 11px;
+  line-height: 15px;
   white-space: nowrap;
 }
-.file-episode-title {
-  grid-row: 3;
+.file-row > summary strong {
+  line-height: 17px;
 }
 .episode-editor {
   display: flex;
