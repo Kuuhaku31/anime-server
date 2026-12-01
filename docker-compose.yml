@@ -35,9 +35,9 @@ services:
       MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT: "${MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT:-75}"
       MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS: "${MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS:-0}"
     volumes:
-      # 目录必须存在, 并与 MEDIA_FOLDER_ID 对应的数据库目录一致.
+      # 从 .env 的 MEDIA_DIR 读取目录, 必须存在且与 MEDIA_FOLDER_ID 对应.
       - type: bind
-        source: /mnt/C/w/share
+        source: "${MEDIA_DIR:?Set MEDIA_DIR}"
         target: /media
         read_only: true
         bind:

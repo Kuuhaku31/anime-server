@@ -16,10 +16,10 @@
 cp examples/.env.example .env
 ```
 
-编辑 `.env`, 设置数据库连接, 端口和 `MEDIA_FOLDER_ID`.
-根目录现用配置文件为 `compose.yml`, 已纳入版本控制; `.env` 仍不跟踪.
+编辑 `.env`, 设置数据库连接, 端口, `MEDIA_DIR` 和 `MEDIA_FOLDER_ID`.
+根目录现用配置文件为 `docker-compose.yml`, 已纳入版本控制; `.env` 仍不跟踪.
 可参考 `examples/compose.yml` 调整部署配置, 不要将实际凭据写入 Compose.
-编辑该文件的 `media-watch.volumes`, 将唯一媒体目录只读挂载到 `/media`.
+将 `MEDIA_DIR` 设为唯一媒体目录的宿主机绝对路径, Compose 将其只读挂载到 `/media`.
 `MEDIA_FOLDER_ID` 必须是该目录在数据库中的 ID. 工具使用的 `FOLDER_IDS`
 仍可包含多个目录, 其中同名 ID 应指向同一个宿主机目录.
 服务不会自动生成挂载或验证 ID 与实际挂载是否一致.

@@ -16,12 +16,13 @@ Docker Compose 读取根目录 `.env`, 进程环境变量优先.
 | 变量               | 使用方                             | 默认值  | 格式和含义                                                                                        |
 | ------------------ | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
 | `MEDIA_WATCH_PORT` | 根 Compose                         | -       | 必填, 宿主机 TCP 端口, 映射 media_watch 的 `8080`.                                                |
+| `MEDIA_DIR`        | 根 Compose 和示例 Compose          | -       | 必填, 宿主机媒体目录的绝对路径, 只读挂载到容器 `/media`. |
 | `VIEW_WATCH_PORT`  | 两份 Compose                       | `56082` | 宿主机 TCP 端口, 映射 view_watch 的 `8080`.                                                       |
 | `MEDIA_FOLDER_ID`  | media_watch                        | -       | 必填, 单个媒体挂载对应的数据库 folder ID, 为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`. |
 | `FOLDER_IDS`       | `path`, `media`, `qb`              | -       | 非空 JSON 对象, 将 folder ID 映射到宿主机绝对目录. ID 格式与 `MEDIA_FOLDER_ID` 相同. |
 
 例如 `FOLDER_IDS='{"qb":"/srv/videos","archive":"/srv/archive"}'`.
-服务只挂载一个目录到 `/media`, `MEDIA_FOLDER_ID` 必须与数据库中的
+服务只挂载 `MEDIA_DIR` 指定的一个目录到 `/media`, `MEDIA_FOLDER_ID` 必须与数据库中的
 目录 ID 一致. 工具使用同一个目录时, `FOLDER_IDS` 的对应项必须指向
 同一宿主机目录. 具体配置见[服务部署文档](service-deployment.md).
 
