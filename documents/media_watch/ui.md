@@ -4,7 +4,9 @@ The page has four areas. The player remains visible in the desktop layout. Media
 
 ## 1. Video player
 
-The player loads only an existing cache selected with Play in the cache area. It supports play/pause, stop, restart, seek, volume, mute, keyboard shortcuts, fullscreen, and in-page fullscreen fallback. The page saves watch position and stream preferences through the playback-config API.
+The media-row Play button creates or reuses a cache and starts playback when its
+requested range is ready. Play in the cache area only loads an existing cache.
+The player supports play/pause, stop, restart, seek, volume, mute, keyboard shortcuts, fullscreen, and in-page fullscreen fallback. The page saves watch position and stream preferences through the playback-config API.
 
 The Canvas overlay follows the media timeline and remains visible in supported fullscreen modes. Playback failures remain in the player area and expose Retry.
 
@@ -12,6 +14,7 @@ The Canvas overlay follows the media timeline and remains visible in supported f
 
 The danmaku episode ID field accepts a user-entered positive integer. When a media file is selected, the field is initialized from its indexed episode ID. Editing this danmaku field only affects the current browser session; use the media row editor to persist an association.
 
+Selecting media automatically loads its associated episode comments.
 `Load comments` and `Refresh comments` both query the shared PostgreSQL danmaku table. Refresh performs a new query. The loaded array feeds the Canvas overlay and ordered comment list. Changing the ID or selected media cancels an old request and clears comments. The list shows content, time, mode, color, sender, and comment ID.
 
 The user can change Canvas visibility, font size, outline width, opacity, scrolling display area, and time offset. `Apply` changes the current page. `Save in browser` stores validated settings in `localStorage`. If browser storage is missing or invalid, the page uses environment defaults returned by `GET /api/config`.
@@ -34,6 +37,8 @@ the filename followed by `该文件未匹配到剧集`. Playback and technical d
 are shown only after expansion.
 Matched rows use green accents and unmatched rows use amber accents. These
 colors remain distinct from playback and cache-source selection highlights.
+Each summary has a Play button that does not expand the row. It uses saved
+stream preferences or server defaults and resumes the saved playback position.
 Expanding a row allows saving a positive episode ID or clearing it with an empty
 value, and offers online identification of that particular path. Failed or
 unmatched recognition preserves the association. Changes apply to all paths

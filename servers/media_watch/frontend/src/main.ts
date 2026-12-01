@@ -20,6 +20,9 @@ const caches = new CacheStore();
 const controller = new PlaybackController(player, caches);
 attachControls(controller, player);
 const library = new Library((query) => caches.build(query), (error) => controller.fail(error));
+library.addEventListener("play", (event) => {
+  if (event instanceof CustomEvent) controller.open(event.detail);
+});
 const cacheList = new CacheList(caches, (handleId) => controller.openCached(handleId), library);
 const danmaku = new DanmakuPanel();
 const settings = new DanmakuSettingsPanel();

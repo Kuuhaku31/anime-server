@@ -4,7 +4,7 @@
 
 import { getMediaMetadata, isAbort, playbackUrl, saveConfigs, wait } from "../api/anime-server.ts";
 import { CacheStore } from "../state/cache-store.ts";
-import type { CacheEntry, MediaInfo, PlaybackMedia, PlaybackQuery, StreamSelection } from "../state/player-state.ts";
+import type { CacheEntry, MediaEntry, MediaInfo, PlaybackMedia, PlaybackQuery, StreamSelection } from "../state/player-state.ts";
 import { MediaAdapter } from "./hls-adapter.ts";
 import { absoluteTime, formatTime, rangeReady } from "./timeline.ts";
 
@@ -108,14 +108,17 @@ export class PlaybackController extends EventTarget {
   }
 
   /** 文件列表点播先发送 PlaybackQuery 构建, 然后通过句柄加载资源. */
-  open(file: PlaybackMedia): void {
+  open(file: PlaybackMedia | MediaEntry): void {
     this.enqueue(async (signal) => {
       await this.persist();
       this.unload();
       this.handleId = null;
       signal.throwIfAborted();
-      this.file = file;
-      this.info = file[1];
+      const source: PlaybackMedia = Array.isArray(file)
+        ? file : [file.path, await getMediaMetadata(file.file_id, signal)];
+      signal.throwIfAborted();
+      this.file = source;
+      this.info = source[1];
       this.selection = null;
       this.savedPosition = 0;
       await this.build(undefined, true, signal);

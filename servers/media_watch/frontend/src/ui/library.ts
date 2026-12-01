@@ -204,6 +204,13 @@ export class Library extends EventTarget {
   private click(event: Event): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const play = target.closest<HTMLButtonElement>("button[data-action]");
+    if (play?.dataset.action === "play" && this.container.contains(play)) {
+      event.preventDefault();
+      const file = this.files.find((item) => item.path === play.dataset.path);
+      if (file) this.dispatchEvent(new CustomEvent<MediaEntry>("play", { detail: file }));
+      return;
+    }
     const summary = target.closest<HTMLElement>("summary[data-path]");
     if (summary && this.container.contains(summary)) {
       event.preventDefault();
@@ -414,7 +421,15 @@ export class Library extends EventTarget {
     detail.className = "file-summary-meta";
     detail.textContent = episode ? fileName(file) : "该文件未匹配到剧集";
     detail.title = episode ? path : detail.textContent;
-    summary.append(name, detail);
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "file-play primary-button";
+    play.dataset.action = "play";
+    play.dataset.path = path;
+    play.textContent = "Play";
+    play.title = `Play ${fileName(file)}`;
+    play.setAttribute("aria-label", play.title);
+    summary.append(name, detail, play);
     row.append(summary);
 
     if (expanded) row.append(this.details(file, info, selection));

@@ -1,6 +1,6 @@
 
 // servers/media_watch/frontend/src/ui/danmaku-panel.ts
-// 手动加载弹幕并同步时间列表, 为画面渲染器发布同一份只读数组.
+// 加载关联或手动指定的弹幕并同步时间列表, 为画面渲染器发布同一份只读数组.
 
 import { loadDanmaku } from "../api/anime-server.ts";
 import { formatTime } from "../playback/timeline.ts";
@@ -33,7 +33,7 @@ export class DanmakuPanel extends EventTarget {
   /** 暴露最近一次成功加载的原始数组, null 表示当前媒体尚未加载. */
   get data(): readonly DanmakuComment[] | null { return this.comments; }
 
-  /** 同步媒体关联和播放位置, 切换媒体或关联时清空旧列表且不自动加载. */
+  /** 同步媒体关联和播放位置, 切换媒体或关联时自动加载已关联弹幕. */
   sync(path: string | null, episodeId: number | null, position: number): void {
     this.position = position;
     if (this.path !== path || this.linkedEpisodeId !== episodeId) {
@@ -51,6 +51,7 @@ export class DanmakuPanel extends EventTarget {
       this.list.replaceChildren();
       this.list.scrollTop = 0;
       this.renderStatus();
+      if (episodeId !== null) void this.load(false);
     }
     this.followPosition();
   }
