@@ -1,0 +1,72 @@
+# 将本文件复制到项目根目录, 并维护单个媒体目录的只读挂载.
+name: anime-server
+services:
+  media-watch:
+    build:
+      context: .
+      dockerfile: servers/media_watch/Dockerfile
+    image: anime-server:dev
+    container_name: anime-server
+    # 为 HTTP 请求结束和媒体子进程回收保留时间.
+    stop_grace_period: 40s
+    ports:
+      - "${MEDIA_WATCH_PORT:?Set MEDIA_WATCH_PORT}:8080"
+    # 通过环境变量配置 PostgreSQL 和服务运行参数, 不向镜像写入凭据.
+    environment:
+      PG_HOST: "${PG_HOST:?Set PG_HOST}"
+      PG_PORT: "${PG_PORT:?Set PG_PORT}"
+      PG_USER: "${PG_USER:?Set PG_USER}"
+      PG_PASSWORD: "${PG_PASSWORD:?Set PG_PASSWORD}"
+      PG_DB: "${PG_DB:?Set PG_DB}"
+      MEDIA_FOLDER_ID: "${MEDIA_FOLDER_ID:?Set MEDIA_FOLDER_ID}"
+      # 仅文件识别需要凭据, 留空不影响服务启动.
+      ANIME_TOOL_APPID: "${ANIME_TOOL_APPID:-}"
+      ANIME_TOOL_APPSECRET: "${ANIME_TOOL_APPSECRET:-}"
+      DANDANPLAY_API_BASE: "${DANDANPLAY_API_BASE:-https://api.dandanplay.net}"
+      REQUEST_TIMEOUT: "${REQUEST_TIMEOUT:-15}"
+      MEDIA_WATCH_MAX_PROCESSES: "${MEDIA_WATCH_MAX_PROCESSES:-2}"
+      MEDIA_WATCH_FFMPEG_THREADS: "${MEDIA_WATCH_FFMPEG_THREADS:-2}"
+      MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS: "${MEDIA_WATCH_MAX_TOTAL_FFMPEG_THREADS:-16}"
+      MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS: "${MEDIA_WATCH_STARTUP_TIMEOUT_SECONDS:-90}"
+      MEDIA_WATCH_DANMAKU_ENABLED: "${MEDIA_WATCH_DANMAKU_ENABLED:-true}"
+      MEDIA_WATCH_DANMAKU_FONT_SIZE: "${MEDIA_WATCH_DANMAKU_FONT_SIZE:-28}"
+      MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH: "${MEDIA_WATCH_DANMAKU_OUTLINE_WIDTH:-1.5}"
+      MEDIA_WATCH_DANMAKU_OPACITY: "${MEDIA_WATCH_DANMAKU_OPACITY:-0.9}"
+      MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT: "${MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT:-75}"
+      MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS: "${MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS:-0}"
+    volumes:
+      # 目录必须存在, 并与 MEDIA_FOLDER_ID 对应的数据库目录一致.
+      - type: bind
+        source: /mnt/C/w/share
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+      - "anime-server-cache:/cache"
+    restart: unless-stopped
+  view-watch:
+    build:
+      context: servers/view_watch
+      dockerfile: Dockerfile
+    image: view-watch:dev
+    ports:
+      - "0.0.0.0:${VIEW_WATCH_PORT:-56082}:8080"
+    depends_on:
+      - watch-rest
+    restart: unless-stopped
+  watch-rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      PGHOST: "${PG_HOST:?Set PG_HOST}"
+      PGPORT: "${PG_PORT:?Set PG_PORT}"
+      PGUSER: "${PG_USER:?Set PG_USER}"
+      PGPASSWORD: "${PG_PASSWORD:?Set PG_PASSWORD}"
+      PGDATABASE: "${PG_DB:?Set PG_DB}"
+      PGRST_DB_SCHEMAS: "${PGRST_DB_SCHEMAS:-public}"
+      PGRST_DB_ANON_ROLE: "${PGRST_DB_ANON_ROLE:-watch_user}"
+      PGRST_SERVER_PORT: "3000"
+    restart: unless-stopped
+
+# 使用 Docker named volume 持久化 HLS 缓存.
+volumes:
+  anime-server-cache:
