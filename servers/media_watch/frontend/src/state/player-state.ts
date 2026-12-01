@@ -109,16 +109,12 @@ export interface WebConfig {
   default_dark_mode: boolean;
   /** 服务端环境变量配置的弹幕默认值. */
   danmaku: DanmakuSettings;
-  /** 允许执行媒体索引的文件夹标识. */
-  folder_ids: string[];
 }
 
 /** 描述媒体索引任务的阶段状态. */
 export interface MediaIndexTask {
   /** 当前进程内唯一的任务标识. */
   task_id: string;
-  /** 本次任务选择的文件夹标识. */
-  folder_ids: string[];
   /** 当前任务状态. */
   status: "running" | "cancelling" | "completed" | "completed_with_errors" | "failed" | "cancelled";
   /** 开始时间的 Unix 毫秒数. */

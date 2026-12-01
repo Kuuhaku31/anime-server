@@ -3,7 +3,7 @@
 // 管理唯一运行的媒体扫描和哈希索引任务.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -34,8 +34,6 @@ const MAX_FAILURE_LENGTH: usize = 500;
 pub(crate) struct MediaIndexSnapshot {
     /// 当前任务唯一标识.
     pub(crate) task_id: String,
-    /// 当前任务选择的文件夹标识.
-    pub(crate) folder_ids: Vec<String>,
     /// 当前任务状态.
     pub(crate) status: String,
     /// 任务开始时间的 Unix 毫秒数.
@@ -72,8 +70,8 @@ pub(crate) struct MediaIndexSnapshot {
 pub(crate) struct MediaIndexManager {
     /// 连接媒体索引数据库所需的环境配置.
     postgres: PostgresConfig,
-    /// 可供前端选择的媒体文件夹标识.
-    folder_ids: Vec<String>,
+    /// 媒体挂载目录对应的数据库文件夹标识.
+    folder_id: String,
     /// 最近任务状态快照.
     state: Arc<Mutex<Option<MediaIndexSnapshot>>>,
     /// 当前任务取消标记.
@@ -93,10 +91,10 @@ pub(crate) enum StartResult {
 /// 创建独立媒体索引任务管理器.
 impl MediaIndexManager {
     /// 保存数据库配置和授权文件夹, 不在初始化时启动任务.
-    pub(crate) fn new(postgres: PostgresConfig, folder_ids: Vec<String>) -> Self {
+    pub(crate) fn new(postgres: PostgresConfig, folder_id: String) -> Self {
         Self {
             postgres,
-            folder_ids,
+            folder_id,
             state: Arc::new(Mutex::new(None)),
             cancellation: Arc::new(Mutex::new(None)),
             worker: tokio::sync::Mutex::new(None),
@@ -104,14 +102,7 @@ impl MediaIndexManager {
     }
 
     /// 启动唯一索引任务或返回当前活动任务状态.
-    pub(crate) async fn start(&self, selected: Vec<String>) -> anyhow::Result<StartResult> {
-        anyhow::ensure!(!selected.is_empty(), "at least one folder ID is required");
-        let authorized = self.folder_ids.iter().collect::<HashSet<_>>();
-        let mut unique = HashSet::new();
-        for folder_id in &selected {
-            anyhow::ensure!(authorized.contains(folder_id), "folder ID is not authorized");
-            anyhow::ensure!(unique.insert(folder_id), "folder IDs must not contain duplicates");
-        }
+    pub(crate) async fn start(&self) -> anyhow::Result<StartResult> {
         let mut worker = self.worker.lock().await;
         if let Some(snapshot) = self.snapshot()? {
             if is_active(&snapshot.status) {
@@ -126,7 +117,6 @@ impl MediaIndexManager {
         let cancellation = Arc::new(AtomicBool::new(false));
         let initial = MediaIndexSnapshot {
             task_id: task_id.clone(),
-            folder_ids: selected.clone(),
             status: "running".to_owned(),
             started_at: unix_millis(),
             finished_at: None,
@@ -151,19 +141,19 @@ impl MediaIndexManager {
 
         let state = Arc::clone(&self.state);
         let postgres = self.postgres.clone();
-        let selected = selected.clone();
-        let worker_selected = selected.clone();
+        let folder_id = self.folder_id.clone();
+        let worker_folder_id = folder_id.clone();
         let worker_cancellation = Arc::clone(&cancellation);
         let worker_state = Arc::clone(&state);
         *worker = Some(tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                run_index_task(postgres, worker_selected, worker_cancellation, Arc::clone(&worker_state))
+                run_index_task(postgres, worker_folder_id, worker_cancellation, Arc::clone(&worker_state))
             }).await;
             match result {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => finish_error(&state, &task_id, &selected, error),
+                Ok(Err(error)) => finish_error(&state, &task_id, &folder_id, error),
                 Err(error) => finish_error(
-                    &state, &task_id, &selected, anyhow::anyhow!("media index worker failed: {error}"),
+                    &state, &task_id, &folder_id, anyhow::anyhow!("media index worker failed: {error}"),
                 ),
             }
         }));
@@ -214,12 +204,12 @@ impl MediaIndexManager {
 /// 在阻塞线程中依次执行路径同步和媒体哈希索引.
 fn run_index_task(
     postgres: PostgresConfig,
-    selected: Vec<String>,
+    folder_id: String,
     cancellation: Arc<AtomicBool>,
     state: Arc<Mutex<Option<MediaIndexSnapshot>>>,
 ) -> anyhow::Result<()> {
-    let roots = selected.iter().map(|id| (id.clone(), format!("/media/{id}")))
-        .collect::<BTreeMap<_, _>>();
+    let roots = BTreeMap::from([(folder_id.clone(), "/media".to_owned())]);
+    let selected = vec![folder_id];
     let folders_json = serde_json::to_string(&roots)?;
     let folders = MediaFolders::parse(&folders_json)?;
     let cancelled = || cancellation.load(Ordering::Acquire);
@@ -317,7 +307,7 @@ fn update_task(
 fn finish_error(
     state: &Mutex<Option<MediaIndexSnapshot>>,
     task_id: &str,
-    folder_ids: &[String],
+    folder_id: &str,
     error: anyhow::Error,
 ) {
     let Ok(mut state) = state.lock() else {
@@ -334,12 +324,7 @@ fn finish_error(
         snapshot.status = "failed".to_owned();
         snapshot.phase = "failed".to_owned();
         let mut message = format!("{error:#}");
-        for folder_id in folder_ids {
-            message = message.replace(
-                &format!("/media/{folder_id}"),
-                &format!("folder {folder_id}"),
-            );
-        }
+        message = message.replace("/media", &format!("folder {folder_id}"));
         snapshot.failures.push(IndexFailure {
             folder_id: String::new(),
             related_path: String::new(),

@@ -63,8 +63,8 @@ export function getMediaIndexTask(): Promise<MediaIndexTask | undefined> {
 }
 
 /** 提交媒体索引任务并等待后台接受. */
-export function startMediaIndexTask(folderIds: string[]): Promise<MediaIndexTask> {
-  return jsonRequest("/api/media/index-task", { folder_ids: folderIds });
+export function startMediaIndexTask(): Promise<MediaIndexTask> {
+  return request("/api/media/index-task", { method: "POST" });
 }
 
 /** 请求取消指定媒体索引任务. */

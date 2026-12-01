@@ -1,6 +1,6 @@
 
 // servers/media_watch/frontend/src/ui/media-index.ts
-// 管理全部媒体目录的后台索引任务及紧凑进度条.
+// 管理媒体挂载目录的后台索引任务及紧凑进度条.
 
 import {
   ApiError, cancelMediaIndexTask, getMediaIndexTask, startMediaIndexTask,
@@ -18,10 +18,9 @@ export class MediaIndexPanel {
     this.cancelButton.onclick = () => { void this.cancel(); };
   }
 
-  /** 保存全部授权目录并恢复服务端保留的任务状态. */
-  async initialize(folderIds: string[]): Promise<void> {
+  /** 恢复服务端保留的任务状态. */
+  async initialize(): Promise<void> {
     const task = await getMediaIndexTask();
-    this.folderIds = [...folderIds];
     this.task = task ?? null;
     this.renderTask();
     if (!task) return;
@@ -33,8 +32,6 @@ export class MediaIndexPanel {
   private refresh: () => Promise<void>;
   /** 显示请求错误和索引失败的回调. */
   private fail: (error: unknown) => void;
-  /** 每次索引时提交的全部授权文件夹标识. */
-  private folderIds: string[] = [];
   /** 启动索引任务按钮. */
   private startButton = element<HTMLButtonElement>("#media-index-start");
   /** 取消索引任务按钮. */
@@ -48,12 +45,11 @@ export class MediaIndexPanel {
   /** 防止终态重复触发媒体列表刷新. */
   private refreshedTaskId: string | null = null;
 
-  /** 提交全部授权目录并在冲突时恢复已有任务. */
+  /** 扫描媒体挂载目录并在冲突时恢复已有任务. */
   private async start(): Promise<void> {
-    if (this.folderIds.length === 0) return;
     this.startButton.disabled = true;
     try {
-      this.task = await startMediaIndexTask(this.folderIds);
+      this.task = await startMediaIndexTask();
       this.refreshedTaskId = null;
       this.renderTask();
       this.schedulePoll();
@@ -70,7 +66,7 @@ export class MediaIndexPanel {
         this.fail(error);
       }
     } finally {
-      this.startButton.disabled = this.active || this.folderIds.length === 0;
+      this.startButton.disabled = this.active;
     }
   }
 
@@ -142,7 +138,7 @@ export class MediaIndexPanel {
   private renderTask(): void {
     const task = this.task;
     const active = this.active;
-    this.startButton.disabled = active || this.folderIds.length === 0;
+    this.startButton.disabled = active;
     this.cancelButton.hidden = !active;
     this.cancelButton.disabled = task?.status === "cancelling";
     this.progress.hidden = !active;

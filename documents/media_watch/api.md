@@ -6,11 +6,11 @@ The browser and API share the same origin. Service configuration is read from pr
 
 ### `GET /api/config`
 
-Returns the dark-mode default, danmaku display defaults, and authorized `folder_ids`.
+Returns the dark-mode default and danmaku display defaults.
 
 ### `GET /api/media`
 
-Returns indexed media in the configured `FOLDER_IDS`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<folder_id>/<related_path>` path, indexed `file_size`, saved playback `configs`, nullable `episode_id`, `anime_title`, `episode_number`, and `episode_title`. Title fields are nullable when local Dandanplay metadata is missing. The endpoint does not scan or probe files.
+Returns indexed media for `MEDIA_FOLDER_ID`. Each item contains `file_id` as 64-character SHA-256 hex, `/media/<related_path>` path, indexed `file_size`, saved playback `configs`, nullable `episode_id`, `anime_title`, `episode_number`, and `episode_title`. Title fields are nullable when local Dandanplay metadata is missing. The endpoint does not scan or probe files.
 
 ### `PUT /api/media/{file_id}/episode`
 
@@ -37,18 +37,13 @@ exist locally or the request returns `422` and preserves the association.
 
 ### `POST /api/media/index-task`
 
-Starts one background scan-and-hash task for the requested authorized folder IDs.
-The service scans all selected folders first, synchronizes paths and removes stale
+Starts one background scan-and-hash task for the mounted directory. No request
+body is required. The service scans the directory, synchronizes paths and removes stale
 path rows in a transaction, then calculates missing media hashes. The media mount
 is read-only; PostgreSQL must allow the index writes described in
 [`database.md`](database.md).
 
-```json
-{ "folder_ids": ["series", "movies"] }
-```
-
-Returns `202` with the task snapshot. Empty, duplicate, or unauthorized IDs return
-`400`. Only one task can run in a service process. A repeated submission while a
+Returns `202` with the task snapshot. Only one task can run in a service process. A repeated submission while a
 task is active returns `409` with the existing task snapshot instead of starting
 another worker.
 
@@ -56,7 +51,7 @@ another worker.
 
 Returns the current or most recently completed task snapshot, or `204` before any
 task has been submitted in this process. Snapshots include the stage, current
-logical path, selected folder IDs, start/end Unix timestamps, counters, bytes
+logical path, current folder ID, start/end Unix timestamps, counters, bytes
 read, and a bounded list of per-file failures.
 Task state is memory-only and is lost on service restart.
 

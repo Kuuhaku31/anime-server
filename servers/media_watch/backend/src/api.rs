@@ -2,7 +2,7 @@
 // servers/media_watch/backend/src/api.rs
 // 聚合 PostgreSQL 播放服务并公开 HTTP API 契约.
 
-use std::{collections::HashSet, path::{Path as FilePath, PathBuf}};
+use std::path::{Path as FilePath, PathBuf};
 
 use axum::{
     body::Body, extract::{rejection::JsonRejection, Path, Request},
@@ -53,16 +53,6 @@ struct ConfigResponseBody {
     default_dark_mode: bool,
     /// 服务端当前保存的画面弹幕设置.
     danmaku: DanmakuSettings,
-    /// 允许前端选择的媒体文件夹标识.
-    folder_ids: Vec<String>,
-}
-
-/// 描述前端提交的媒体索引文件夹选择.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StartMediaIndexRequest {
-    /// 请求扫描并计算哈希的文件夹标识.
-    folder_ids: Vec<String>,
 }
 
 /// 描述媒体列表中数据库登记的单个路径及共享配置.
@@ -170,7 +160,6 @@ async fn get_config() -> GetConfigResponse {
     Json(ConfigResponseBody {
         default_dark_mode: true,
         danmaku: services::config().danmaku.clone(),
-        folder_ids: services::config().folder_ids.clone(),
     })
 }
 
@@ -182,25 +171,9 @@ async fn get_media_index_task() -> Result<Response, ApiError> {
     }
 }
 
-/// 验证所选文件夹授权并提交唯一后台索引任务.
-async fn start_media_index_task(
-    input: Result<Json<StartMediaIndexRequest>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    let Json(StartMediaIndexRequest { folder_ids }) = input.map_err(ApiError::bad)?;
-    if folder_ids.is_empty() {
-        return Err(ApiError::bad("folder_ids must not be empty"));
-    }
-    let authorized = services::config().folder_ids.iter().collect::<HashSet<_>>();
-    let mut selected = HashSet::new();
-    for folder_id in &folder_ids {
-        if !selected.insert(folder_id) {
-            return Err(ApiError::bad("folder_ids must not contain duplicates"));
-        }
-        if !authorized.contains(folder_id) {
-            return Err(ApiError::bad("folder_ids contains an unauthorized folder ID"));
-        }
-    }
-    match services::media_index().start(folder_ids)
+/// 提交唯一挂载目录的后台索引任务.
+async fn start_media_index_task() -> Result<Response, ApiError> {
+    match services::media_index().start()
         .await.map_err(ApiError::internal)?
     {
         crate::media_index::StartResult::Started(snapshot) => {

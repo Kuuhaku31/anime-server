@@ -17,12 +17,15 @@ cp examples/.env.example .env
 cp examples/compose.yml compose.yml
 ```
 
-编辑 `.env`, 设置数据库连接, 端口和 `FOLDER_IDS`.
+编辑 `.env`, 设置数据库连接, 端口和 `MEDIA_FOLDER_ID`.
 根目录 `compose.yml` 由用户维护, 不纳入版本控制.
-编辑该文件的 `media-watch.volumes`, 为 `FOLDER_IDS` 中每个 ID
-配置对应宿主机源目录, 并只读挂载到 `/media/<folder_id>`.
-新增, 删除或更改目录时, 必须同时更新两处配置.
-服务只按 ID 限制数据库查询, 不会自动生成挂载或验证两处是否一致.
+编辑该文件的 `media-watch.volumes`, 将唯一媒体目录只读挂载到 `/media`.
+`MEDIA_FOLDER_ID` 必须是该目录在数据库中的 ID. 工具使用的 `FOLDER_IDS`
+仍可包含多个目录, 其中同名 ID 应指向同一个宿主机目录.
+服务不会自动生成挂载或验证 ID 与实际挂载是否一致.
+更换挂载目录或 ID 前, 务必核实两者对应关系: 扫描会删除该 ID 下
+数据库中不再存在的路径. 路径 API 由旧的 `/media/<folder_id>/<path>`
+改为 `/media/<path>`, 外部客户端需同步更新.
 
 示例使用 `create_host_path: false`, 目录不存在时 Docker 不会自动创建.
 映射路径不能包含 `.` 或 `..` 路径段, 并须能被工具运行环境和 Docker

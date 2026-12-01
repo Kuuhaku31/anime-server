@@ -1,4 +1,4 @@
-# 将本文件复制到项目根目录, 并按 FOLDER_IDS 维护每个媒体目录的只读挂载.
+# 将本文件复制到项目根目录, 并维护单个媒体目录的只读挂载.
 name: anime-server
 services:
   media-watch:
@@ -18,7 +18,7 @@ services:
       PG_USER: "${PG_USER:?Set PG_USER}"
       PG_PASSWORD: "${PG_PASSWORD:?Set PG_PASSWORD}"
       PG_DB: "${PG_DB:?Set PG_DB}"
-      FOLDER_IDS: "${FOLDER_IDS:?Set FOLDER_IDS}"
+      MEDIA_FOLDER_ID: "${MEDIA_FOLDER_ID:?Set MEDIA_FOLDER_ID}"
       # 仅文件识别需要凭据, 留空不影响服务启动.
       ANIME_TOOL_APPID: "${ANIME_TOOL_APPID:-}"
       ANIME_TOOL_APPSECRET: "${ANIME_TOOL_APPSECRET:-}"
@@ -35,16 +35,10 @@ services:
       MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT: "${MEDIA_WATCH_DANMAKU_DISPLAY_AREA_PERCENT:-75}"
       MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS: "${MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS:-0}"
     volumes:
-      # 目录必须存在, source 和 target 必须与 .env 的 FOLDER_IDS 对应.
+      # 目录必须存在, source 和 MEDIA_FOLDER_ID 必须对应相同的数据库目录.
       - type: bind
         source: /absolute/path/to/videos
-        target: /media/qb
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: /absolute/path/to/archive
-        target: /media/archive
+        target: /media
         read_only: true
         bind:
           create_host_path: false

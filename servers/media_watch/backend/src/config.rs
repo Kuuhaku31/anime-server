@@ -2,7 +2,7 @@
 // servers/media_watch/backend/src/config.rs
 // 从进程环境读取并校验服务, PostgreSQL 和弹幕默认配置.
 
-use std::{collections::BTreeMap, env};
+use std::env;
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -25,8 +25,8 @@ pub(crate) struct AppConfigManager {
     pub(crate) danmaku: DanmakuSettings,
     /// PostgreSQL 连接参数, 密码不会进入日志或序列化数据.
     pub(crate) postgres: PostgresConfig,
-    /// 允许媒体查询使用的文件夹标识.
-    pub(crate) folder_ids: Vec<String>,
+    /// 媒体挂载目录对应的数据库文件夹标识.
+    pub(crate) folder_id: String,
 }
 
 /// 保存由环境变量配置的 PostgreSQL 连接参数.
@@ -84,7 +84,7 @@ impl Default for AppConfigManager {
                 password: "test".to_owned(),
                 database: "test".to_owned(),
             },
-            folder_ids: vec!["test".to_owned()],
+            folder_id: "test".to_owned(),
         }
     }
 }
@@ -102,12 +102,8 @@ impl AppConfigManager {
         };
         ensure!(postgres.port > 0, "PG_PORT must not be zero");
 
-        let folders: BTreeMap<String, String> = serde_json::from_str(&required_environment("FOLDER_IDS")?)
-            .context("FOLDER_IDS must be a JSON object mapping IDs to paths")?;
-        ensure!(!folders.is_empty(), "FOLDER_IDS must not be empty");
-        for id in folders.keys() {
-            ensure!(valid_folder_id(id), "FOLDER_IDS contains an invalid folder ID");
-        }
+        let folder_id = required_environment("MEDIA_FOLDER_ID")?;
+        ensure!(valid_folder_id(&folder_id), "MEDIA_FOLDER_ID must be 1..64 ASCII letters, digits, underscores or hyphens");
 
         let config = Self {
             max_processes: environment_or("MEDIA_WATCH_MAX_PROCESSES", "2")?
@@ -133,7 +129,7 @@ impl AppConfigManager {
                     .parse().context("MEDIA_WATCH_DANMAKU_TIME_OFFSET_SECONDS must be a number")?,
             },
             postgres,
-            folder_ids: folders.into_keys().collect(),
+            folder_id,
         };
         config.validate()?;
         Ok(config)

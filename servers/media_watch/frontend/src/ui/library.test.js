@@ -194,7 +194,7 @@ test("initial selection prefers saved values and otherwise chooses each first st
 test("metadata loads on expand and cache creation sends the chosen query", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "path", setItem() {} };
-  const first = entry("/media/series/episode.mkv", "a".repeat(64));
+  const first = entry("/media/episode.mkv", "a".repeat(64));
   const second = entry("/media/copies/episode.mkv", "a".repeat(64));
   const queries = [];
   const requests = [];
@@ -236,7 +236,7 @@ test("metadata loads on expand and cache creation sends the chosen query", async
 test("metadata errors are local and can be retried", async () => {
   const nodes = dom();
   globalThis.localStorage = { getItem: () => "name-asc", setItem() {} };
-  const file = entry("/media/series/episode.mkv", "b".repeat(64));
+  const file = entry("/media/episode.mkv", "b".repeat(64));
   let metadataCalls = 0;
   globalThis.fetch = async (url) => {
     if (url === "/api/media") return Response.json([file]);

@@ -128,7 +128,7 @@ function setup(context) {
   };
   const video = Object.assign(new Element(), { paused: false, ended: false, volume: 1, muted: false, parent: panel });
   const controller = Object.assign(new EventTarget(), {
-    file: ["/media/series/episode.mkv", {}], info: {}, duration: 120, position: 30, buffered: 60,
+    file: ["/media/episode.mkv", {}], info: {}, duration: 120, position: 30, buffered: 60,
     pending: false, error: "", message: "Playing",
     toggle: context.mock.fn(() => {
       video.paused = !video.paused;

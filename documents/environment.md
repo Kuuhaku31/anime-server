@@ -17,10 +17,13 @@ Docker Compose 读取根目录 `.env`, 进程环境变量优先.
 | ------------------ | ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
 | `MEDIA_WATCH_PORT` | 根 Compose                         | -       | 必填, 宿主机 TCP 端口, 映射 media_watch 的 `8080`.                                                |
 | `VIEW_WATCH_PORT`  | 两份 Compose                       | `56082` | 宿主机 TCP 端口, 映射 view_watch 的 `8080`.                                                       |
-| `FOLDER_IDS`       | media_watch, `path`, `media`, `qb` | -       | 非空 JSON 对象, 将 folder ID 映射到宿主机绝对目录. ID 为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`. |
+| `MEDIA_FOLDER_ID`  | media_watch                        | -       | 必填, 单个媒体挂载对应的数据库 folder ID, 为 1 到 64 个 ASCII 字母, 数字, `_` 或 `-`. |
+| `FOLDER_IDS`       | `path`, `media`, `qb`              | -       | 非空 JSON 对象, 将 folder ID 映射到宿主机绝对目录. ID 格式与 `MEDIA_FOLDER_ID` 相同. |
 
 例如 `FOLDER_IDS='{"qb":"/srv/videos","archive":"/srv/archive"}'`.
-服务的媒体挂载必须与此映射一致, 具体配置见[服务部署文档](service-deployment.md).
+服务只挂载一个目录到 `/media`, `MEDIA_FOLDER_ID` 必须与数据库中的
+目录 ID 一致. 工具使用同一个目录时, `FOLDER_IDS` 的对应项必须指向
+同一宿主机目录. 具体配置见[服务部署文档](service-deployment.md).
 
 ## PostgreSQL
 
@@ -115,8 +118,9 @@ media_watch 不读取工具的 JSON 配置文件; 缺少凭据时服务仍可启
 
 ## 旧字段迁移
 
-将旧 `PORT` 改为 `MEDIA_WATCH_PORT`, 将 `MEDIA_DIR` 和 `MEDIA_FOLDER_ID`
-合并到 `FOLDER_IDS`, 将原 `MEDIA_FOLDERS` 重命名为 `FOLDER_IDS`.
+将旧 `PORT` 改为 `MEDIA_WATCH_PORT`. media_watch 不再读取 `FOLDER_IDS`,
+应设置单个 `MEDIA_FOLDER_ID` 并将其目录挂载到 `/media`.
+工具仍使用 `FOLDER_IDS`; 原 `MEDIA_FOLDERS` 应重命名为 `FOLDER_IDS`.
 原进程设置 `MAX_PROCESSES`, `FFMPEG_THREADS`, `MAX_TOTAL_FFMPEG_THREADS`,
 `STARTUP_TIMEOUT_SECONDS` 和所有浏览器 `DANMAKU_*` 设置加上
 `MEDIA_WATCH_` 前缀. 删除 `DEFAULT_DARK_MODE`, 界面固定深色.

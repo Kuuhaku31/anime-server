@@ -18,13 +18,13 @@ The user can change Canvas visibility, font size, outline width, opacity, scroll
 
 ## 3. Media indexing and files
 
-`Scan all` beside `Refresh library` scans every configured folder, synchronizes
+`Scan media` beside `Refresh library` scans the single mounted folder, synchronizes
 paths and removes stale path rows, then calculates missing media hashes. A compact
 progress bar shows the active task, and `Cancel scan` requests a cooperative stop.
 Failures are reported in the player error area. The browser restores the current
 task after a page refresh and reloads the media list when the task ends.
 
-The list contains only complete PostgreSQL index joins from configured folders.
+The list contains only complete PostgreSQL index joins for the configured folder ID.
 `Refresh library` re-reads the database; it does not scan files. Each row shows
 path, saved position, indexed episode ID, and available local season title,
 episode number, and episode title. Missing local metadata is reported.

@@ -28,13 +28,13 @@ pub(crate) async fn initialize() -> Result<()> {
     crate::utils::check_tools().await?;
     let database = DatabaseManager::initialize(
         &config.postgres,
-        config.folder_ids.clone(),
+        config.folder_id.clone(),
         PathBuf::from(constants::VIDEO_ROOT),
     ).await?;
     register(&DATABASE, database, "database")?;
     register(
         &MEDIA_INDEX,
-        MediaIndexManager::new(config.postgres.clone(), config.folder_ids.clone()),
+        MediaIndexManager::new(config.postgres.clone(), config.folder_id.clone()),
         "media index",
     )?;
     let processes = register(&PROCESS, ProcessManager::new(config.max_processes, config.max_total_ffmpeg_threads), "process")?;

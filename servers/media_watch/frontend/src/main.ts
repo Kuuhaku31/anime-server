@@ -50,7 +50,7 @@ function syncDanmaku(): void {
 async function initialize(): Promise<void> {
   const config = await getConfig();
   settings.initialize(config.danmaku);
-  await Promise.all([library.load(), caches.start(), mediaIndex.initialize(config.folder_ids)]);
+  await Promise.all([library.load(), caches.start(), mediaIndex.initialize()]);
 }
 
 initialize().catch((error) => controller.fail(error));

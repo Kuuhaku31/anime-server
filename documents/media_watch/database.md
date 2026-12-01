@@ -1,6 +1,6 @@
 # PostgreSQL database contract
 
-Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DB`. Every media query is constrained by the IDs in `FOLDER_IDS`. The service validates required tables and columns at startup with read-only `SELECT ... LIMIT 0` queries. It never creates or migrates schema.
+Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DB`. Every media query is constrained by `MEDIA_FOLDER_ID`. The service validates required tables and columns at startup with read-only `SELECT ... LIMIT 0` queries. It never creates or migrates schema.
 
 ## Tables used
 
@@ -14,7 +14,7 @@ Anime Server connects to the existing PostgreSQL database using `PG_HOST`, `PG_P
 
 `media_file.file_sha256` is a 32-byte SHA-256 value. The API represents it as 64 lowercase hexadecimal characters. The media index task reads and upserts `pre16mib_md5`, `file_size`, and `file_sha256`. `offset` is not read or modified. `NULL` and `-1` are returned as no episode association. Episode updates are shared by all paths with the same SHA-256.
 
-Media paths are returned as `/media/<folder_id>/<related_path>`. The repository rejects unconfigured IDs, absolute paths, empty path components, `.` and `..`, backslashes, and NUL bytes. Before probing, playback, or retry, it canonicalizes the file, checks that the result remains below its own folder mount, and verifies that the file size matches both path and media index rows. Copies with the same hash are ordered by folder ID and relative path.
+Media paths are returned as `/media/<related_path>` and mapped to the configured `MEDIA_FOLDER_ID`. The repository rejects paths outside `/media`, empty path components, `.` and `..`, backslashes, and NUL bytes. Before probing, playback, or retry, it canonicalizes the file, checks that the result remains below `/media`, and verifies that the file size matches both path and media index rows. Copies with the same hash are ordered by relative path.
 
 ## Database operations
 
@@ -56,7 +56,7 @@ The index task also requires these database operations:
 
 - `public.path`: insert and update `folder_id`, `related_path`, `file_size`,
   `edited_time`, `created_time`, and `update_time`; delete stale rows only for
-  selected folder IDs. Existing foreign-key behavior removes dependent
+  the configured folder ID. Existing foreign-key behavior removes dependent
   `path_file` records when stale paths are deleted.
 - `public.path_file`: insert or update `(folder_id, related_path, file_sha256)`.
 - `public.media_file`: insert or update `(file_sha256, pre16mib_md5, file_size)`.
