@@ -1,6 +1,8 @@
 services:
-  anime-server:
-    build: .
+  media-watch:
+    build:
+      context: .
+      dockerfile: servers/media_watch/Dockerfile
     image: anime-server:dev
     container_name: anime-server
     # 为 HTTP 请求结束和媒体子进程回收保留时间.
@@ -29,6 +31,24 @@ services:
     volumes:
       - "${MEDIA_DIR:?Set MEDIA_DIR}:/media:ro"
       - "anime-server-cache:/cache"
+    restart: unless-stopped
+  view-watch:
+    build:
+      context: servers/view_watch
+      dockerfile: Dockerfile
+    image: view-watch:dev
+    ports:
+      - "0.0.0.0:${VIEW_WATCH_PORT:-56082}:8080"
+    depends_on:
+      - watch-rest
+    restart: unless-stopped
+  watch-rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      PGRST_DB_URI: "${PGRST_DB_URI:?Set PGRST_DB_URI}"
+      PGRST_DB_SCHEMAS: "${PGRST_DB_SCHEMAS:-public}"
+      PGRST_DB_ANON_ROLE: "${PGRST_DB_ANON_ROLE:-watch_user}"
+      PGRST_SERVER_PORT: "3000"
     restart: unless-stopped
 
 # 使用 Docker named volume 持久化 HLS 缓存.

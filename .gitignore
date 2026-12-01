@@ -1,6 +1,6 @@
-/target/
-/frontend/node_modules/
-/frontend/dist/
+**/target/
+**/node_modules/
+**/dist/
 /.playwright-mcp/
 /.env
 *.db

@@ -1,7 +1,9 @@
 target
 node_modules
-frontend/dist
-anime-tool
+**/target
+**/node_modules
+servers/media_watch/frontend/dist
+servers/view_watch/dist
 .playwright-mcp
 .git
 .env

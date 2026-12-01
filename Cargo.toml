@@ -1,4 +1,7 @@
 [workspace]
-members = ["backend"]
-exclude = ["anime-tool"]
+members = [
+    "library",
+    "tools",
+    "servers/media_watch/backend",
+]
 resolver = "2"

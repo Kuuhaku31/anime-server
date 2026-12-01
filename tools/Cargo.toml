@@ -1,0 +1,138 @@
+[package]
+name = "anime-tools"
+version = "0.0.0"
+edition = "2024"
+autobins = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+anime_tool = { package = "anime-tool-library", path = "../library" }
+calamine = { version = "0.38", features = ["chrono"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+libc = "0.2"
+signal-hook = "0.3"
+dirs = "6"
+md-5 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = [
+    "blocking",
+    "brotli",
+    "deflate",
+    "gzip",
+    "json",
+    "rustls-tls",
+    "cookies",
+] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+suppaftp = "12"
+url = "2"
+urlencoding = "2.1"
+indexmap = "2"
+csv = "1"
+regex = "1"
+roxmltree = "0.21"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+dotenvy = "0.15"
+hex = "0.4.3"
+postgres = { version = "0.19", features = ["with-chrono-0_4"] }
+indicatif = "0.18.6"
+
+[[bin]]
+name = "ani-prepare"
+path = "bin/ani-prepare.rs"
+
+[[bin]]
+name = "bgm-pkg"
+path = "bin/bgm-pkg.rs"
+
+[[bin]]
+name = "bgm"
+path = "bin/bgm.rs"
+
+[[bin]]
+name = "ddp-anime"
+path = "bin/ddp-anime.rs"
+
+[[bin]]
+name = "ddp-danmaku-db"
+path = "bin/ddp-danmaku-db.rs"
+
+[[bin]]
+name = "ddp-danmaku"
+path = "bin/ddp-danmaku.rs"
+
+[[bin]]
+name = "ddp-match"
+path = "bin/ddp-match.rs"
+
+[[bin]]
+name = "ddp-pkg"
+path = "bin/ddp-pkg.rs"
+
+[[bin]]
+name = "ddp"
+path = "bin/ddp.rs"
+
+[[bin]]
+name = "json_get"
+path = "bin/json_get.rs"
+
+[[bin]]
+name = "kg-play"
+path = "bin/kg-play.rs"
+
+[[bin]]
+name = "md2table"
+path = "bin/md2table.rs"
+
+[[bin]]
+name = "md_update"
+path = "bin/md_update.rs"
+
+[[bin]]
+name = "media-identify"
+path = "bin/media-identify.rs"
+
+[[bin]]
+name = "media"
+path = "bin/media.rs"
+
+[[bin]]
+name = "merge-ass"
+path = "bin/merge-ass.rs"
+
+[[bin]]
+name = "mikan"
+path = "bin/mikan.rs"
+
+[[bin]]
+name = "ods2pg"
+path = "bin/ods2pg.rs"
+
+[[bin]]
+name = "path"
+path = "bin/path.rs"
+
+[[bin]]
+name = "qb"
+path = "bin/qb.rs"
+
+[[bin]]
+name = "render-ass"
+path = "bin/render-ass.rs"
+
+[[bin]]
+name = "scan-files"
+path = "bin/scan-files.rs"
+
+[[bin]]
+name = "set-db-ids"
+path = "bin/set-db-ids.rs"
+
+[[bin]]
+name = "set-ids"
+path = "bin/set-ids.rs"

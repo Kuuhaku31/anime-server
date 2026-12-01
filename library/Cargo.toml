@@ -1,0 +1,43 @@
+[package]
+name = "anime-tool-library"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "anime_tool"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+calamine = { version = "0.38", features = ["chrono"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+dirs = "6"
+dotenvy = "0.15"
+hex = "0.4.3"
+indicatif = "0.18.6"
+md-5 = "0.10"
+postgres = { version = "0.19", features = ["with-chrono-0_4"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+    "blocking",
+    "brotli",
+    "deflate",
+    "gzip",
+    "json",
+    "rustls-tls",
+    "cookies",
+] }
+roxmltree = "0.21"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+suppaftp = "12"
+url = "2"
+urlencoding = "2.1"
+indexmap = "2"
+csv = "1"
+clap = { version = "4.5", features = ["derive"] }
+libc = "0.2"
+signal-hook = "0.3"
