@@ -8,17 +8,15 @@ import type { Library } from "./library.ts";
 import { cacheProgress } from "../playback/timeline.ts";
 import { element } from "./controls.ts";
 
-/** 根据缓存状态和源文件可用性决定按钮边界, 不让播放隐式触发构建. */
+/** 未完成缓存只控制生成, 已完成缓存允许在源文件可用时播放. */
 export function cacheActions(entry: CacheEntry): CacheActions {
   const phase = entry.phase;
   return {
-    play: entry.source_path !== null && entry.buffered_until > 0
-      && !["loading", "stopping"].includes(phase),
+    play: phase === "completed" && entry.source_path !== null && entry.buffered_until > 0,
     encoding: phase === "running" ? "pause"
       : entry.source_path !== null && ["ready", "failed"].includes(phase) ? "retry" : null,
-    encodingLabel: phase === "running" ? "暂停生成"
-      : phase === "stopping" ? "Stopping..."
-      : phase === "loading" ? "Preparing..." : phase === "completed" ? "Completed" : "Retry / resume",
+    encodingLabel: ["running", "stopping"].includes(phase) ? "暂停生成"
+      : phase === "completed" ? "Completed" : "启动生成",
     delete: true,
   };
 }
@@ -89,7 +87,7 @@ export class CacheList {
   /** 多行独立的展开状态. */
   private expanded = new Set<string>();
 
-  /** 处理摘要播放, 独立展开及详情中的编码和删除操作. */
+  /** 处理摘要中的生成或播放, 独立展开和详情中的删除操作. */
   private click(event: Event): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -137,44 +135,26 @@ export class CacheList {
     const name = document.createElement("strong");
     name.textContent = entry.source_path?.split("/").at(-1) ?? "Source unavailable";
     name.title = entry.source_path ?? entry.handle_id;
-    const identifier = document.createElement("code");
-    identifier.textContent = entry.handle_id.slice(0, 12);
-    identifier.title = entry.handle_id;
     const duration = this.library.info(entry.source_path)?.metadata.duration ?? 0;
     const progress = cacheProgress(entry, duration, entry.resources);
-    const status = document.createElement("span");
-    status.className = "cache-summary-state";
-    status.dataset.phase = entry.phase;
-    status.textContent = progress.state;
-    const usage = entry.resources;
-    const resources = document.createElement("span");
-    resources.className = "cache-summary-resources";
-    resources.textContent = `${usage.encoder_slots} worker / ${usage.ffmpeg_threads} threads`;
-    const meter = document.createElement("span");
-    meter.className = "cache-summary-progress";
-    const percentage = document.createElement("span");
-    percentage.className = "cache-progress-percent";
-    percentage.textContent = progress.determinate ? `${progress.percent.toFixed(1)}%` : "--";
-    const timing = document.createElement("span");
-    timing.className = "cache-progress-time";
-    timing.textContent = progress.timing;
-    const metadataError = this.library.metadataError(entry.source_path);
-    timing.title = metadataError ?? progress.timing;
     const bar = document.createElement("progress");
+    bar.className = "cache-summary-progress";
     bar.max = 100;
     if (progress.determinate) bar.value = progress.percent;
+    bar.title = this.library.metadataError(entry.source_path) ?? progress.text;
     bar.setAttribute("aria-label", `${name.textContent}: ${progress.text}`);
-    meter.append(percentage, timing, bar);
-    const play = document.createElement("button");
-    play.type = "button";
-    play.className = "file-play primary-button";
-    play.dataset.action = "play";
-    play.dataset.handleId = entry.handle_id;
-    play.textContent = "Play";
-    play.title = `Play ${name.textContent}`;
-    play.setAttribute("aria-label", play.title);
-    play.disabled = this.store.pending.has(entry.handle_id) || !cacheActions(entry).play;
-    summary.append(name, identifier, status, resources, meter, play);
+    const enabled = cacheActions(entry);
+    const action = entry.phase === "completed" ? "play" : "encoding";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "file-play primary-button";
+    button.dataset.action = action;
+    button.dataset.handleId = entry.handle_id;
+    button.textContent = action === "play" ? "Play" : enabled.encodingLabel;
+    button.title = `${button.textContent} ${name.textContent}: ${progress.state}`;
+    button.setAttribute("aria-label", button.title);
+    button.disabled = this.store.pending.has(entry.handle_id) || !enabled[action];
+    summary.append(name, bar, button);
     row.append(summary);
     if (expanded) row.append(this.details(entry, duration));
     return row;
@@ -221,29 +201,24 @@ export class CacheList {
     return details;
   }
 
-  /** 创建具有明确可用条件的详情操作按钮. */
+  /** 将删除入口保留在详情中, 避免与摘要的唯一主操作重复. */
   private actions(entry: CacheEntry): HTMLDivElement {
     const actions = document.createElement("div");
     actions.className = "item-actions cache-actions";
-    const enabled = cacheActions(entry);
-    for (const action of ["encoding", "delete"] as const) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.handleId = entry.handle_id;
-      button.dataset.action = action;
-      button.textContent = {
-        encoding: enabled.encodingLabel, delete: "Delete cache",
-      }[action];
-      button.disabled = this.store.pending.has(entry.handle_id) || !enabled[action];
-      actions.append(button);
-    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.handleId = entry.handle_id;
+    button.dataset.action = "delete";
+    button.textContent = "Delete cache";
+    button.disabled = this.store.pending.has(entry.handle_id) || !cacheActions(entry).delete;
+    actions.append(button);
     return actions;
   }
 }
 
 /** 描述缓存操作权限和单个编码切换按钮的当前动作. */
 interface CacheActions {
-  /** 已发布内容是否允许播放. */
+  /** 已完成缓存是否存在可播放内容和可用源文件. */
   play: boolean;
   /** 当前可执行的编码操作, null 表示不可切换. */
   encoding: "pause" | "retry" | null;

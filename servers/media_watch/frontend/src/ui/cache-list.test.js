@@ -157,27 +157,28 @@ class MediaLibrary extends EventTarget {
 
 // 缓存操作依赖源文件和阶段, 无源 completed 不能播放或重试.
 test("one encoding action follows the cache phase without starting playback", () => {
-  assert.deepEqual(cacheActions(entry()), { play: true, encoding: "retry", encodingLabel: "Retry / resume", delete: true });
+  assert.deepEqual(cacheActions(entry()), { play: false, encoding: "retry", encodingLabel: "启动生成", delete: true });
   assert.deepEqual(cacheActions(entry("b".repeat(32), "running")), {
-    play: true, encoding: "pause", encodingLabel: "暂停生成", delete: true,
+    play: false, encoding: "pause", encodingLabel: "暂停生成", delete: true,
   });
   assert.equal(cacheActions(entry("b".repeat(32), "loading", "/media/video.mkv", 0)).play, false);
   assert.equal(cacheActions(entry("b".repeat(32), "loading")).encoding, null);
   assert.deepEqual(cacheActions(entry("b".repeat(32), "stopping")), {
-    play: false, encoding: null, encodingLabel: "Stopping...", delete: true,
+    play: false, encoding: null, encodingLabel: "暂停生成", delete: true,
   });
   assert.deepEqual(cacheActions(entry("b".repeat(32), "completed", null)), {
     play: false, encoding: null, encodingLabel: "Completed", delete: true,
   });
   assert.equal(cacheActions(entry("b".repeat(32), "failed")).encoding, "retry");
   assert.equal(cacheActions(entry("b".repeat(32), "ready", null)).encoding, null);
+  assert.equal(cacheActions(entry("b".repeat(32), "completed")).play, true);
 });
 
 // 折叠摘要可直接播放且不改变展开状态, 删除仍需展开详情并确认.
 test("cache rows expand independently and deletion requires confirmation", async (context) => {
   const nodes = dom();
   const store = new CacheStore();
-  const cache = entry();
+  const cache = entry("a".repeat(32), "completed");
   const second = entry("c".repeat(32), "running", "/media/second.mkv", 4);
   store.entries.set(cache.handle_id, cache);
   store.entries.set(second.handle_id, second);
@@ -245,13 +246,12 @@ test("encoding switches between retry and pause with pending protection", async 
   });
   new CacheList(store, () => assert.fail("encoding must not start playback"), new MediaLibrary());
   const container = nodes.get("#caches");
-  container.emit("click", row(container, cache.handle_id).children[0]);
-  assert.equal(row(container, cache.handle_id).findAll((child) => child instanceof Button).length, 3);
+  assert.equal(row(container, cache.handle_id).findAll((child) => child instanceof Button).length, 1);
+  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "启动生成");
+  assert.equal(action(row(container, cache.handle_id), "play"), undefined);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
-  assert.equal(action(row(container, cache.handle_id), "play").disabled, true);
-  container.emit("click", action(row(container, cache.handle_id), "play"));
-  assert.equal(row(container, cache.handle_id).open, true);
+  assert.equal(row(container, cache.handle_id).open, false);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   await new Promise(setImmediate);
   assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "暂停生成");
@@ -261,9 +261,14 @@ test("encoding switches between retry and pause with pending protection", async 
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
   container.emit("click", action(row(container, cache.handle_id), "encoding"));
   await new Promise(setImmediate);
-  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "Retry / resume");
+  assert.equal(action(row(container, cache.handle_id), "encoding").textContent, "启动生成");
   assert.equal(action(row(container, cache.handle_id), "encoding").disabled, false);
   assert.deepEqual(requests, [`/api/cache/${cache.handle_id}/retry`, `/api/cache/${cache.handle_id}/pause`]);
+  store.entries.set(cache.handle_id, { ...cache, phase: "completed" });
+  store.dispatchEvent(new Event("change"));
+  assert.equal(action(row(container, cache.handle_id), "encoding"), undefined);
+  assert.equal(action(row(container, cache.handle_id), "play").disabled, false);
+  assert.equal(row(container, cache.handle_id).open, false);
 });
 
 // 折叠摘要直接显示进度, metadata 到达和轮询均更新同一条进度条.
@@ -278,6 +283,8 @@ test("collapsed progress follows source duration and completion without duplicat
   const bars = () => row(container, cache.handle_id).findAll((child) => child.tagName === "PROGRESS");
   assert.deepEqual(library.requested, [cache.source_path]);
   assert.equal(row(container, cache.handle_id).open, false);
+  assert.deepEqual(row(container, cache.handle_id).children[0].children.map((child) => child.tagName),
+    ["STRONG", "PROGRESS", "BUTTON"]);
   assert.equal(bars().length, 1);
   assert.equal(bars()[0].value, undefined);
   library.metadata = { metadata: { duration: 32 } };
@@ -297,7 +304,8 @@ test("collapsed progress follows source duration and completion without duplicat
   list.select(cache.handle_id);
   assert.match(row(container, cache.handle_id).className, /completed active/);
   assert.equal(bars()[0].value, 100);
-  assert.equal(action(row(container, cache.handle_id), "encoding").disabled, true);
+  assert.equal(action(row(container, cache.handle_id), "encoding"), undefined);
+  assert.equal(action(row(container, cache.handle_id), "play").disabled, false);
   assert.match(row(container, cache.handle_id).findAll((child) => child.className === "item-error")[0].textContent,
     /Source could not be probed/);
 });

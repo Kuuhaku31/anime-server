@@ -1103,74 +1103,22 @@ summary:focus-visible {
 .cache-row > summary {
   min-height: 48px;
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto auto;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px 8px;
-  padding: 10px;
+  gap: 4px 8px;
+  padding: 8px 10px;
   cursor: pointer;
   list-style: none;
 }
-/* 缓存摘要复用文件项播放按钮, 只将按钮定位到最右侧一列. */
-.cache-row > summary .file-play {
-  grid-column: 4;
-}
-.cache-row > summary strong,
-.cache-row > summary code {
+/* 摘要只保留单行文件名, 细进度条和跨两行的主操作按钮. */
+.cache-row > summary strong {
   grid-column: 2;
+  grid-row: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.cache-row > summary code {
-  grid-column: 3;
-  grid-row: 1;
-  color: var(--muted);
-  font-size: 10px;
-}
-.cache-summary-state,
-.cache-summary-resources {
-  min-width: 0;
-  color: var(--muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-  line-height: 1.4;
-}
-.cache-row > summary .cache-summary-state {
-  grid-column: 2;
-  grid-row: 2;
-  color: var(--accent);
-  font-weight: 650;
-}
-.cache-row.completed .cache-summary-state {
-  color: var(--success);
-}
-.cache-row .cache-summary-state[data-phase="failed"] {
-  color: #e75f6d;
-}
-.cache-row > summary .cache-summary-resources {
-  grid-column: 3;
-  grid-row: 2;
-  text-align: right;
-}
-.cache-summary-progress {
-  grid-column: 2 / -1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 5px 8px;
-  align-items: center;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.cache-progress-percent {
-  font-weight: 700;
-}
-.cache-progress-time {
-  min-width: 0;
-  text-align: right;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+  line-height: 16px;
 }
 .cache-details {
   display: grid;
@@ -1178,8 +1126,9 @@ summary:focus-visible {
   padding: 10px 12px 12px;
   border-top: 1px solid var(--border);
 }
-.cache-summary-progress progress {
-  grid-column: 1 / -1;
+.cache-summary-progress {
+  grid-column: 2;
+  grid-row: 2;
   width: 100%;
   min-width: 0;
   height: 6px;
@@ -1195,14 +1144,14 @@ summary:focus-visible {
   color: var(--success);
   accent-color: var(--success);
 }
-.cache-summary-progress progress::-webkit-progress-bar {
+.cache-summary-progress::-webkit-progress-bar {
   background: var(--border);
 }
-.cache-summary-progress progress::-webkit-progress-value {
+.cache-summary-progress::-webkit-progress-value {
   background: currentColor;
   transition: width 240ms ease;
 }
-.cache-summary-progress progress::-moz-progress-bar {
+.cache-summary-progress::-moz-progress-bar {
   background: currentColor;
 }
 #cache-error {
