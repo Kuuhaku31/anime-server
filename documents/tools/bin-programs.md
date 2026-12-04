@@ -29,7 +29,7 @@ cargo run --bin <命令> -- <参数>
 
 | 命令 | 功能 |
 | --- | --- |
-| `bgm` | 从 `public.ids` 同步 Bangumi 动画和剧集到 PostgreSQL. |
+| `bgm` | 同步指定动画或 `public.ids` 中的 Bangumi 动画和剧集到 PostgreSQL. |
 | `bgm-pkg` | 获取 Bangumi 数据包并写入 SQLite; `set-id` 子命令管理待处理 ID. |
 | `ddp` | 批量同步 Dandanplay 动画和剧集. |
 | `ddp-pkg` | 同步指定 Dandanplay 动画和剧集. |
@@ -45,14 +45,21 @@ Dandanplay 参数优先级, 缓存结构和配置文件见
 [Dandanplay 缓存与渲染](danmaku.md). `render-ass` 只读取缓存,
 不调用 Dandanplay API.
 
+`bgm <bgm-ani-id>` 同步指定动画及其剧集; 不指定 ID 时同步 `public.ids`.
+
 ## 订阅, 播放和媒体处理
 
 | 命令 | 功能 |
 | --- | --- |
 | `mikan` | 同步 Mikan RSS 订阅及种子信息. |
+| `mikan-upsert` | 按 RSS ID 插入订阅, 可选设置 Bangumi 动画 ID. |
 | [`kg-play`](kg-play.md) | 使用 MPV 播放媒体并显示数据库弹幕. |
 | `ani-prepare` | 复制媒体并从字幕轨提取 ASS, 生成 `ani.json`. |
 | `merge-ass` | 合并 ASS 字幕和弹幕文件. |
+
+`mikan-upsert <mikan-rss-id> [bgm_ani_id]` 使用 PostgreSQL 连接配置.
+省略动画 ID 时, 已有订阅保留原关联, 新订阅的关联为 NULL.
+已有订阅的标题和同步时间不变.
 
 ## Markdown 和 JSON
 

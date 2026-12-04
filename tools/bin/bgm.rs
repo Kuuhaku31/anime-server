@@ -1,6 +1,6 @@
 
 // tools/bin/bgm.rs
-// 从 main.ids 获取 Bangumi 动画并同步动画和剧集信息到 PostgreSQL.
+// 同步指定动画或 public.ids 中的 Bangumi 动画和剧集信息到 PostgreSQL.
 
 use std::thread;
 use std::time::Duration;
@@ -20,14 +20,18 @@ const EPISODE_PAGE_SIZE: usize = 200;
 /// Bangumi API 使用的客户端标识.
 const USER_AGENT: &str = concat!("anime-tool/", env!("CARGO_PKG_VERSION"), " (Bangumi sync)");
 
-/// 无位置参数的同步命令, 支持标准帮助和版本选项.
+/// Bangumi 动画同步命令的参数.
 #[derive(Parser)]
 #[command(
     name = "bgm",
     version,
-    about = "从 main.ids 获取 Bangumi 动画并刷新动画和剧集表"
+    about = "同步指定 Bangumi 动画, 未指定时同步 public.ids 中的动画"
 )]
-struct Cli {}
+struct Cli {
+    /// 指定 Bangumi 动画 ID, 省略时从数据库读取全部 ID.
+    #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+    bgm_ani_id: Option<i32>,
+}
 
 /// 一个动画及其全部有效剧集数据.
 struct AnimePackage {
@@ -65,19 +69,21 @@ fn main() {
 
 /// 读取动画 ID, 获取 API 数据并逐动画事务化更新数据库.
 fn run() -> Result<()> {
-    let _cli = Cli::parse();
+    let cli = Cli::parse();
     let env = utils::EnvConfig::load(false)?;
     let config = env.bgm()?;
     let mut db = env.connect_configured()?;
-    // 获取全部动画 ID, 忽略 NULL 并去重排序.
-    let ids: Vec<i32> = db.query(
-        include_str!("../sql/bgm/select_ids.sql"),
-        &[],
-    )
-    .context("读取 public.ids.bgm_ani_id 失败")?
-    .into_iter()
-    .map(|row| row.try_get(0).context("读取 Bangumi 动画 ID 失败"))
-    .collect::<Result<_>>()?;
+    let ids: Vec<i32> = match cli.bgm_ani_id {
+        Some(id) => vec![id],
+        None => db.query(
+            include_str!("../sql/bgm/select_ids.sql"),
+            &[],
+        )
+        .context("读取 public.ids.bgm_ani_id 失败")?
+        .into_iter()
+        .map(|row| row.try_get(0).context("读取 Bangumi 动画 ID 失败"))
+        .collect::<Result<_>>()?,
+    };
     if ids.is_empty() {
         println!("ids.bgm_ani_id 没有可同步的 ID");
         return Ok(());

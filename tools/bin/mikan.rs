@@ -2,7 +2,7 @@
 // tools/bin/mikan.rs
 // 从 public.view_ids 读取蜜柑 RSS ID, 获取订阅内容并更新订阅和种子信息.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use reqwest::blocking::Client as HttpClient;
 
@@ -39,7 +39,10 @@ fn run() -> Result<()> {
     let ids: Vec<MikanRssId> = match cli.id {
         Some(id) => vec![id],
         None => db.query(include_str!("../sql/mikan/select_ids.sql"), &[]).context("读取 public.view_ids.mikan_rss_id 失败")?
-        .into_iter().map(|row| row.try_get(0)).collect::<std::result::Result<_, _>>()?,
+        .into_iter().map(|row| {
+            let id: i32 = row.try_get(0).context("读取 mikan_rss_id 失败")?;
+            MikanRssId::try_from(id).with_context(|| format!("mikan_rss_id 不能小于 0: {id}"))
+        }).collect::<Result<_>>()?,
     };
     if ids.is_empty() {
         println!("view_ids 中没有 mikan_rss_id, 无需同步");
@@ -62,50 +65,44 @@ fn run() -> Result<()> {
     // 批量获取种子
     let feeds = mikan_rss_fetch_feeds(&client, &config.rss_base, &ids, Some(&progress))
     .context("抓取蜜柑 RSS 失败")?;
-    let len = feeds.len();
-
     // 写入数据库
     let mut rss_affected = 0u64;
     let mut tor_affected = 0u64;
+    let mut failed = 0usize;
     for feed in feeds {
-
-        let id = match i32::try_from(feed.id) {
-            Ok(id) => id,
-            Err(e) => {
-                eprintln!("mikan_rss_id 超出 PostgreSQL integer 范围: {e}");
-                continue;
-            },
-        };
-
-        let mut tx = match db.transaction() {
-            Ok(tx) => tx,
-            Err(e) => { eprintln!("开始更新事务失败: {e}"); continue }
-        };
-        rss_affected += match tx.execute(&rss_stmt, &[&id, &feed.title]) {
-            Ok(affected) => affected,
-            Err(e) => { eprintln!("更新 mikan_rss 失败: {e}"); continue }
-        };
-        for torrent in &feed.torrents {
-            tor_affected += match tx.execute(&torrent_stmt,
-            &[
-                &torrent.hash_v1.as_slice(),
-                &id,
-                &torrent.file_byte_count,
-                &torrent.title,
-                &torrent.description,
-                &torrent.pub_datetime,
-            ]) {
-                Ok(affected) => affected,
-                Err(e) => { eprintln!("更新 mikan_torrent 失败: {e}"); continue; }
-            };
+        let result = (|| -> Result<(u64, u64)> {
+            let id = i32::try_from(feed.id).context("mikan_rss_id 超出 PostgreSQL integer 范围")?;
+            let mut tx = db.transaction().context("开始订阅事务失败")?;
+            let rss_count = tx.execute(&rss_stmt, &[&id, &feed.title]).context("更新 mikan_rss 失败")?;
+            let mut torrent_count = 0;
+            for torrent in &feed.torrents {
+                torrent_count += tx.execute(&torrent_stmt, &[
+                    &torrent.hash_v1.as_slice(),
+                    &id,
+                    &torrent.file_byte_count,
+                    &torrent.title,
+                    &torrent.description,
+                    &torrent.pub_datetime,
+                ]).context("更新 mikan_torrent 失败")?;
+            }
+            tx.commit().context("提交订阅事务失败")?;
+            Ok((rss_count, torrent_count))
+        })();
+        match result {
+            Ok((rss_count, torrent_count)) => {
+                rss_affected += rss_count;
+                tor_affected += torrent_count;
+            }
+            Err(error) => {
+                failed += 1;
+                progress.suspend(|| eprintln!("RSS {} 写入失败: {error:#}", feed.id));
+            }
         }
-        match tx.commit() {
-            Ok(_) => (),
-            Err(e) => { eprintln!("提交事务失败: {e}"); continue }
-        }
+        progress.inc(1);
     }
 
     progress.finish_with_message("蜜柑 RSS 处理完成");
-    println!("成功订阅: {len}, 插入更新 RSS 条目: {rss_affected}, 插入更新种子条目: {tor_affected}");
+    println!("成功订阅: {rss_affected}, 插入更新 RSS 条目: {rss_affected}, 插入更新种子条目: {tor_affected}");
+    if failed > 0 { bail!("{failed} 个订阅写入失败, 其他成功订阅已提交"); }
     Ok(())
 }

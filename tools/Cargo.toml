@@ -114,6 +114,10 @@ name = "mikan"
 path = "bin/mikan.rs"
 
 [[bin]]
+name = "mikan-upsert"
+path = "bin/mikan-upsert.rs"
+
+[[bin]]
 name = "ods2pg"
 path = "bin/ods2pg.rs"
 
