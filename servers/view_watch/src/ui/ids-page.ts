@@ -56,7 +56,7 @@ export function idsPage(root: HTMLElement): void {
     orderMessage.textContent = store.message ?? (store.query.search.trim()
       ? "搜索时仅查看结果, 清除搜索后可调整并保存完整顺序."
       : store.orderChanged ? "顺序尚未保存, 可继续翻页调整. 保存后 index 将从 1 重新编号."
-        : "拖动行调整顺序, 或聚焦行内手柄后按 Alt+上/下方向键移动.");
+        : "拖动行调整顺序, 或聚焦行后按 Alt+上/下方向键移动.");
   });
   window.addEventListener("beforeunload", (event) => {
     if (store.orderChanged || store.saving) {
@@ -194,6 +194,16 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       const tr = element("tr");
       tr.dataset.index = String(row.index);
       tr.draggable = store.canReorder;
+      tr.tabIndex = store.canReorder ? 0 : -1;
+      tr.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+      tr.addEventListener("keydown", (event) => {
+        if (!store.canReorder || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        if (store.moveBy(row.index, event.key === "ArrowUp" ? -1 : 1)) {
+          // 移动会重建表格, 将键盘焦点恢复到同一记录的新行.
+          body.querySelector<HTMLTableRowElement>(`tr[data-index="${row.index}"]`)?.focus();
+        }
+      });
       tr.addEventListener("dragstart", (event) => {
         if (!store.canReorder) { event.preventDefault(); return; }
         dragged = row.index;
@@ -235,23 +245,6 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         const value = row[field];
         const text = value === null ? "-" : String(value);
         const cell = element("td");
-        if (field === "index") {
-          const handle = element("button", "↕", "row-drag-handle");
-          handle.type = "button";
-          handle.disabled = !store.canReorder;
-          handle.draggable = store.canReorder;
-          handle.title = "拖动调整顺序, 或按 Alt+上/下方向键逐行移动.";
-          handle.setAttribute("aria-label", `调整 index ${row.index} 的顺序`);
-          handle.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
-          handle.addEventListener("keydown", (event) => {
-            if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-            event.preventDefault();
-            if (store.moveBy(row.index, event.key === "ArrowUp" ? -1 : 1)) {
-              body.querySelector<HTMLButtonElement>(`tr[data-index="${row.index}"] .row-drag-handle`)?.focus();
-            }
-          });
-          cell.append(handle);
-        }
         const span = element("span", text, "truncate");
         span.title = text;
         cell.append(span);
