@@ -35,7 +35,8 @@ export interface WatchRow {
 
 /** 可选的服务端排序字段. */
 export type SortField = "mikan_rss_id" | "mikan_torrent_pub_at" | "mikan_torrent_update_at"
-  | "file_filename" | "mikan_torrent_file_size" | "ddp_epi_id" | "dandanplay_episode_danmaku_update_at";
+  | "file_filename" | "mikan_torrent_file_size" | "ddp_epi_id" | "dandanplay_episode_danmaku_update_at"
+  | "mikan_rss_title" | "mikan_torrent_title" | "dandanplay_anime_title" | "in_qb";
 
 /** 描述当前列表筛选和分页. */
 export interface WatchQuery {

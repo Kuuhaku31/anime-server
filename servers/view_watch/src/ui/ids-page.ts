@@ -8,6 +8,7 @@ import { button, element, select } from "../utils/dom.ts";
 import { columnResizer } from "./column-resizer.ts";
 import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
+import { bindSortControls, sortableHeader } from "./table-sorting.ts";
 
 /** 构建动画 ID 页面并开始首次查询. */
 export function idsPage(root: HTMLElement): void {
@@ -68,10 +69,12 @@ function idsFilters(store: IdsStore): HTMLElement {
     timer = window.setTimeout(() => store.setQuery({ search: search.value, page: 0 }), 300);
   });
   filters.append(search);
-  filters.append(select("排序字段", IDS_FIELDS.map((field) => [field, field]),
-    (value) => store.setQuery({ sort: value as IdsQuery["sort"], page: 0 })));
-  filters.append(select("排序方向", [["asc", "升序"], ["desc", "降序"]],
-    (value) => store.setQuery({ direction: value as IdsQuery["direction"], page: 0 })));
+  const sort = select("排序字段", IDS_FIELDS.map((field) => [field, field]),
+    (value) => store.setQuery({ sort: value as IdsQuery["sort"], page: 0 }));
+  const direction = select("排序方向", [["asc", "升序"], ["desc", "降序"]],
+    (value) => store.setQuery({ direction: value as IdsQuery["direction"], page: 0 }));
+  bindSortControls(store, sort, direction);
+  filters.append(sort, direction);
   const sizes = [20, 50, 100, 200, 500, 1000];
   const pageSize = select("每页数量", sizes.map((size) => [String(size), `${size} 行`]), (value) => {
     try { localStorage.setItem(pageSizeKey, value); message.textContent = ""; }
@@ -131,10 +134,8 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   };
   IDS_FIELDS.forEach((field, index) => {
     columns.append(element("col"));
-    const cell = element("th");
-    cell.scope = "col";
+    const cell = sortableHeader(field, field, store);
     cell.title = field;
-    cell.append(element("span", field, "column-title"));
     const handle = columnResizer(field, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
     cell.append(handle);

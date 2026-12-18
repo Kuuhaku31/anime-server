@@ -18,7 +18,8 @@ export class WatchEpisodeClient {
   async list(query: EpisodeQuery, signal: AbortSignal): Promise<EpisodePage> {
     const params = new URLSearchParams();
     params.set("select", "bgm_epi_id,bgm_ani_id,ddp_ani_id::text,mikan_rss_id,mikan_rss_title,bgm_ani_title,bgm_epi_ep,bgm_epi_title,watched_at,rating,bgm_epi_airdate,bgm_epi_weekday");
-    const allowed = ["bgm_epi_id", "bgm_ani_id", "bgm_ani_title", "bgm_epi_ep", "bgm_epi_airdate", "watched_at", "rating"];
+    const allowed = ["bgm_epi_id", "bgm_ani_id", "ddp_ani_id", "mikan_rss_id", "mikan_rss_title",
+      "bgm_ani_title", "bgm_epi_ep", "bgm_epi_title", "bgm_epi_airdate", "bgm_epi_weekday", "watched_at", "rating"];
     if (!allowed.includes(query.sort) || !["asc", "desc"].includes(query.direction)) throw new Error("无效排序.");
     params.set("order", [...new Set([query.sort, "bgm_epi_id", "ddp_ani_id", "mikan_rss_id"])]
       .map((field) => `${field}.${field === query.sort ? query.direction : "asc"}.nullslast`).join(","));

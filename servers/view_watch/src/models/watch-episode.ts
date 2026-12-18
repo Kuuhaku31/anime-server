@@ -23,7 +23,7 @@ export interface EpisodeQuery {
   /** 搜索内容. */ search: string;
   /** 观看状态筛选, aired-no 表示截至今天放送且未观看. */ watched: "all" | "yes" | "no" | "aired-no";
   /** 评分筛选, 空字符串表示全部. */ rating: string;
-  /** 排序字段. */ sort: "bgm_epi_id" | "bgm_ani_id" | "bgm_ani_title" | "bgm_epi_ep" | "bgm_epi_airdate" | "watched_at" | "rating";
+  /** 可直接在服务端排序的视图字段. */ sort: keyof WatchEpisodeRow;
   /** 排序方向. */ direction: "asc" | "desc";
   /** 从零开始的页码. */ page: number;
   /** 每页记录数. */ pageSize: number;

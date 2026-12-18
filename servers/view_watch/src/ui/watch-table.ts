@@ -2,10 +2,11 @@
 // servers/view_watch/src/ui/watch-table.ts
 // 展示视图原始行和文件详情.
 
-import type { WatchRow } from "../models/watch.ts";
+import type { SortField, WatchRow } from "../models/watch.ts";
 import { WatchStore } from "../state/watch-store.ts";
 import { element, link } from "../utils/dom.ts";
 import { episodeEditor } from "./episode-editor.ts";
+import { sortableHeader } from "./table-sorting.ts";
 
 /** 构建视图表格及工具栏控件, 并在数据更新时保留编辑焦点. */
 export function watchTable(store: WatchStore, controls: HTMLElement): HTMLElement {
@@ -33,6 +34,8 @@ export function watchTable(store: WatchStore, controls: HTMLElement): HTMLElemen
   const head = element("thead");
   const heading = element("tr");
   const names = ["RSS标题", "种子名称", "种子发布时间", "大小", "文件名", "剧集 ID", "弹弹播放", "下载器状态", "链接"];
+  const sortFields: (SortField | null)[] = ["mikan_rss_title", "mikan_torrent_title", "mikan_torrent_pub_at",
+    "mikan_torrent_file_size", "file_filename", "ddp_epi_id", "dandanplay_anime_title", "in_qb", null];
   const defaults = [180, 220, 180, 100, 200, 260, 200, 100, 160];
   const storageKey = "view-watch-column-widths-v4";
   const minWidth = 60;
@@ -112,9 +115,12 @@ export function watchTable(store: WatchStore, controls: HTMLElement): HTMLElemen
   for (let index = 0; index < names.length; index++) {
     const column = element("col");
     columns.append(column);
-    const cell = element("th");
-    cell.scope = "col";
-    cell.append(element("span", names[index], "column-title"));
+    const field = sortFields[index];
+    const cell = field === null ? element("th") : sortableHeader(names[index], field, store);
+    if (field === null) {
+      cell.scope = "col";
+      cell.append(element("span", names[index], "column-title"));
+    }
     const handle = element("span", undefined, "column-resizer");
     handle.tabIndex = 0;
     handle.setAttribute("role", "separator");

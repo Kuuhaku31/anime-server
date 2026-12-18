@@ -28,7 +28,8 @@ export function watchParams(query: WatchQuery): URLSearchParams {
     "dandanplay_episode_danmaku_update_at", "bangumi_anime_title",
   ].join(","));
   const allowed = new Set(["mikan_rss_id", "mikan_torrent_pub_at", "mikan_torrent_update_at",
-    "file_filename", "mikan_torrent_file_size", "ddp_epi_id", "dandanplay_episode_danmaku_update_at"]);
+    "file_filename", "mikan_torrent_file_size", "ddp_epi_id", "dandanplay_episode_danmaku_update_at",
+    "mikan_rss_title", "mikan_torrent_title", "dandanplay_anime_title", "in_qb"]);
   if (!allowed.has(query.sort) || !["asc", "desc"].includes(query.direction)) throw new Error("无效排序.");
   const order = [query.sort, "mikan_rss_id", "mikan_torrent_title", "file_filename", "file_sha256",
     "file_folder_id", "file_related_path", "mikan_torrent_hash_v1"];

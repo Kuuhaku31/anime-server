@@ -60,6 +60,12 @@ th, td { padding: 5px 8px; text-align: left; vertical-align: top; border-top: 1p
 th { position: sticky; top: 0; background: var(--panel); z-index: 1; white-space: nowrap; padding-right: 16px; }
 td { overflow: hidden; overflow-wrap: anywhere; }
 .column-title { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* 排序按钮与列宽手柄分离, 保留键盘操作和当前方向提示. */
+.column-sort { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; border-radius: 2px; background: transparent; text-align: left; font-weight: inherit; }
+.column-sort .column-title { flex: 1; min-width: 0; }
+.column-sort:hover { background: transparent; color: var(--accent); }
+.sort-indicator { flex: 0 0 auto; font-size: 12px; opacity: .8; }
+th[aria-sort="ascending"] .column-sort, th[aria-sort="descending"] .column-sort { color: var(--accent); }
 .column-resizer { position: absolute; top: 0; right: 0; width: 12px; height: 100%; cursor: col-resize; touch-action: none; }
 .column-resizer::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 5px; width: 2px; border-radius: 1px; background: var(--muted); }
 .column-resizer:hover { background: var(--accent); opacity: .5; }

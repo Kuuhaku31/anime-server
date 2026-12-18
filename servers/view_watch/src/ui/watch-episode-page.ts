@@ -8,6 +8,7 @@ import { button, element, select } from "../utils/dom.ts";
 import { columnResizer } from "./column-resizer.ts";
 import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
+import { bindSortControls, sortableHeader } from "./table-sorting.ts";
 
 /** 构建独立的观看剧集页面并启动首次查询. */
 export function episodePage(root: HTMLElement): void {
@@ -74,11 +75,15 @@ function episodeFilters(store: WatchEpisodeStore): HTMLElement {
     (value) => store.setQuery({ watched: value as EpisodeQuery["watched"], page: 0 })));
   filters.append(select("评分筛选", [["", "全部评分"], ["null", "无评分"], ...[1, 2, 3, 4, 5].map((n) => [String(n), `${n} 分`])],
     (value) => store.setQuery({ rating: value, page: 0 })));
-  filters.append(select("排序字段", [["bgm_epi_id", "剧集 ID"], ["bgm_ani_id", "动画 ID"], ["bgm_ani_title", "动画标题"],
-    ["bgm_epi_ep", "剧集序号"], ["bgm_epi_airdate", "放送日期"], ["watched_at", "观看时间"], ["rating", "评分"]],
-  (value) => store.setQuery({ sort: value as EpisodeQuery["sort"], page: 0 })));
-  filters.append(select("排序方向", [["asc", "升序"], ["desc", "降序"]],
-    (value) => store.setQuery({ direction: value as EpisodeQuery["direction"], page: 0 })));
+  const sort = select("排序字段", [["bgm_epi_id", "剧集 ID"], ["bgm_ani_id", "动画 ID"], ["bgm_ani_title", "动画标题"],
+    ["bgm_epi_ep", "剧集序号"], ["bgm_epi_airdate", "放送日期"], ["watched_at", "观看时间"], ["rating", "评分"],
+    ["ddp_ani_id", "弹弹播放动画 ID"], ["mikan_rss_id", "蜜柑 RSS ID"], ["mikan_rss_title", "蜜柑 RSS 标题"],
+    ["bgm_epi_title", "剧集标题"], ["bgm_epi_weekday", "星期"]],
+  (value) => store.setQuery({ sort: value as EpisodeQuery["sort"], page: 0 }));
+  const direction = select("排序方向", [["asc", "升序"], ["desc", "降序"]],
+    (value) => store.setQuery({ direction: value as EpisodeQuery["direction"], page: 0 }));
+  bindSortControls(store, sort, direction);
+  filters.append(sort, direction);
   const sizes = [20, 50, 100, 200, 500, 1000];
   const pageSize = select("每页数量", sizes.map((n) => [String(n), `${n} 行`]), (value) => {
     try { localStorage.setItem(pageSizeKey, value); message.textContent = ""; }
@@ -106,6 +111,9 @@ function episodeTable(store: WatchEpisodeStore, controls: HTMLElement): HTMLElem
   const body = element("tbody");
   const names = ["选择", "bgm_epi_id", "bgm_ani_id", "ddp_ani_id", "mikan_rss_id", "mikan_rss_title", "bgm_ani_title",
     "bgm_epi_ep", "bgm_epi_title", "放送日期", "星期", "放送状态", "watched_at", "rating", "操作"];
+  const sortFields: (EpisodeQuery["sort"] | null)[] = [null, "bgm_epi_id", "bgm_ani_id", "ddp_ani_id",
+    "mikan_rss_id", "mikan_rss_title", "bgm_ani_title", "bgm_epi_ep", "bgm_epi_title", "bgm_epi_airdate",
+    "bgm_epi_weekday", null, "watched_at", "rating", null];
   const defaults = [55, 120, 120, 140, 130, 240, 240, 110, 240, 120, 85, 100, 235, 100, 230];
   const widths = [...defaults];
   const storageKey = "view-watch-episode-column-widths-v3";
@@ -141,9 +149,12 @@ function episodeTable(store: WatchEpisodeStore, controls: HTMLElement): HTMLElem
   };
   names.forEach((name, index) => {
     columns.append(element("col"));
-    const th = element("th");
-    th.scope = "col";
-    th.append(element("span", name, "column-title"));
+    const field = sortFields[index];
+    const th = field === null ? element("th") : sortableHeader(name, field, store);
+    if (field === null) {
+      th.scope = "col";
+      th.append(element("span", name, "column-title"));
+    }
     const handle = columnResizer(name, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
     th.append(handle);

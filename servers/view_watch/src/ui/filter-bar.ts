@@ -6,6 +6,7 @@ import type { SortField, WatchQuery } from "../models/watch.ts";
 import { WatchStore } from "../state/watch-store.ts";
 import { element } from "../utils/dom.ts";
 import { parseMikanRssId } from "../utils/query.ts";
+import { bindSortControls } from "./table-sorting.ts";
 
 /** 创建过滤控件并在变化时更新查询. */
 export function filterBar(store: WatchStore): HTMLElement {
@@ -92,12 +93,16 @@ export function filterBar(store: WatchStore): HTMLElement {
     (value) => store.setQuery({ qb: value as WatchQuery["qb"], page: 0 })));
   bar.append(select("可编辑状态", [["all", "全部记录"], ["yes", "可编辑"], ["no", "仅只读"]],
     (value) => store.setQuery({ editable: value as WatchQuery["editable"], page: 0 })));
-  bar.append(select("排序字段", [["mikan_rss_id", "RSS ID"], ["mikan_torrent_pub_at", "发布时间"],
+  const sort = select("排序字段", [["mikan_rss_id", "RSS ID"], ["mikan_torrent_pub_at", "发布时间"],
     ["mikan_torrent_update_at", "更新时间"], ["file_filename", "文件名"], ["mikan_torrent_file_size", "文件大小"],
-    ["ddp_epi_id", "剧集 ID"], ["dandanplay_episode_danmaku_update_at", "弹幕更新时间"]],
-  (value) => store.setQuery({ sort: value as SortField, page: 0 })));
-  bar.append(select("排序方向", [["asc", "升序"], ["desc", "降序"]],
-    (value) => store.setQuery({ direction: value as WatchQuery["direction"], page: 0 })));
+    ["ddp_epi_id", "剧集 ID"], ["dandanplay_episode_danmaku_update_at", "弹幕更新时间"],
+    ["mikan_rss_title", "RSS 标题"], ["mikan_torrent_title", "种子名称"],
+    ["dandanplay_anime_title", "弹弹播放标题"], ["in_qb", "下载器状态"]],
+  (value) => store.setQuery({ sort: value as SortField, page: 0 }));
+  const direction = select("排序方向", [["asc", "升序"], ["desc", "降序"]],
+    (value) => store.setQuery({ direction: value as WatchQuery["direction"], page: 0 }));
+  bindSortControls(store, sort, direction);
+  bar.append(sort, direction);
   const pageSizeMessage = element("span", "", "muted page-size-message");
   pageSizeMessage.setAttribute("aria-live", "polite");
   const pageSizeKey = "view-watch-page-size";
