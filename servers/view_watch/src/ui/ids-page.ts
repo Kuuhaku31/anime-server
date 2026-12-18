@@ -7,6 +7,7 @@ import { IdsStore } from "../state/ids-store.ts";
 import { colorHex } from "../utils/color.ts";
 import { button, element, select } from "../utils/dom.ts";
 import { columnResizer } from "./column-resizer.ts";
+import { idsColorDialog } from "./ids-color-dialog.ts";
 import { idsStyleCells } from "./ids-style-editor.ts";
 import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
@@ -133,11 +134,12 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const head = element("thead");
   const heading = element("tr");
   const body = element("tbody");
+  const colorDialog = idsColorDialog(store);
   /** 当前正在拖动的原始 index, 不从外部拖放内容接受行标识. */
   let dragged: number | null = null;
-  const fields = [...IDS_FIELDS, "操作"] as const;
+  const fields = IDS_FIELDS;
   const defaults = fields.map((field) => field === "index" ? 85
-    : field === "color" || field === "class" || field === "操作" ? 180
+    : field === "color" ? 85 : field === "class" ? 180
     : field.includes("title") || field.endsWith("_update_at") ? 240
       : field.endsWith("_count") ? 180 : 150);
   const widths: number[] = [...defaults];
@@ -148,10 +150,15 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     const current = localStorage.getItem(storageKey);
     const saved: unknown = JSON.parse(current ?? localStorage.getItem("view-watch-ids-column-widths-v1") ?? "null");
     if (saved !== null) {
-      if (!Array.isArray(saved) || (saved.length !== widths.length && (current !== null || saved.length !== 16)) || !saved.every((width) =>
+      if (!Array.isArray(saved) || (saved.length !== widths.length && saved.length !== widths.length + 1
+        && (current !== null || saved.length !== 16)) || !saved.every((width) =>
         typeof width === "number" && Number.isFinite(width) && width >= 50 && width <= 4000)) {
         message.textContent = "已忽略无效的列宽配置.";
-      } else widths.splice(0, saved.length, ...saved);
+      } else {
+        // 旧版最后一列是操作列, 删除它时保留其余字段的用户列宽.
+        const previous = saved.slice(0, widths.length);
+        widths.splice(0, previous.length, ...previous);
+      }
     }
   } catch { message.textContent = "无法读取列宽设置."; }
   const handles: HTMLElement[] = [];
@@ -171,7 +178,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   };
   fields.forEach((field, index) => {
     columns.append(element("col"));
-    const cell = field === "操作" ? element("th", field) : sortableHeader(field, field, store, {
+    const cell = sortableHeader(field, field, store, {
       disabled: () => store.loading || store.writing,
       customOrder: () => store.manualOrder,
     });
@@ -186,7 +193,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   head.append(heading);
   table.append(columns, head, body);
   scroll.append(table);
-  section.append(scroll);
+  section.append(scroll, colorDialog.element);
   controls.append(message);
   /** 移除拖放目标提示, 避免移动鼠标后遗留多条插入标记. */
   const clearDropTargets = (): void => {
@@ -268,7 +275,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         cell.append(span);
         tr.append(cell);
       }
-      tr.append(...idsStyleCells(row, store));
+      tr.append(...idsStyleCells(row, store, colorDialog.open));
       body.append(tr);
     }
     if (!store.page.items.length) {

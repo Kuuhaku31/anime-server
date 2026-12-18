@@ -59,6 +59,7 @@ export type IdsStyle = Pick<ViewIdsRow, "bgm_ani_id" | "color" | "class">;
 /** 同一 Bangumi ID 的所有列表项共享的样式编辑草稿. */
 export interface IdsStyleDraft {
   /** 开始编辑时的数据库值, 用于检测并发修改. */ original: IdsStyle;
+  /** 当前编辑的字段, 避免分类失焦提交尚未确认的颜色. */ field: "color" | "class";
   /** 颜色输入文本, 空值表示清除颜色. */ color: string;
   /** 分类输入文本, 空白输入保存为 NULL. */ class: string;
   /** 是否存在尚未保存的字段修改. */ dirty: boolean;

@@ -114,15 +114,22 @@ a { color: var(--accent); }
 .ids-table-panel .truncate { display: block; }
 /* 动画样式只覆盖整行背景, 不修改正文或控件的文字颜色. */
 .ids-table-panel tbody tr { background: var(--ids-row-background, transparent); }
-.ids-color-editor, .ids-style-buttons { display: flex; align-items: center; gap: 4px; }
 .ids-table-panel td input, .ids-table-panel td button { height: 18px; padding: 0 4px; line-height: 16px; border-radius: 3px; }
-/* 字段值直接作为编辑入口, 不增加按钮外观或改变紧凑行高. */
-.ids-table-panel .ids-style-value { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; line-height: 18px; }
-.ids-table-panel .ids-style-value:focus-visible { outline-offset: -2px; }
-.ids-color-editor input[type="color"] { width: 28px; flex: 0 0 28px; padding: 0; }
-.ids-color-editor input[type="text"] { width: 95px; min-width: 0; }
+/* 色块不显示颜色代码, 棋盘纹理区分未指定颜色与纯黑色. */
+.ids-table-panel .ids-color-swatch { display: block; width: 100%; padding: 0; background: var(--ids-swatch-color, repeating-conic-gradient(var(--panel) 0% 25%, var(--border) 0% 50%) 0 0 / 8px 8px); }
+.ids-table-panel .ids-color-swatch:focus-visible { outline-offset: -2px; }
 .ids-class-input { width: 100%; min-width: 0; }
-.ids-style-actions .ids-style-error:not([hidden]) { display: block; margin-top: 2px; background: var(--panel); }
+.ids-class-input[readonly] { background: transparent; color: inherit; cursor: text; }
+.ids-class-editor .ids-style-error:not([hidden]) { display: block; margin-top: 2px; background: var(--panel); }
+/* 颜色窗口独立于表格重绘, 保存失败时保留输入和错误信息. */
+.ids-color-dialog { width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--foreground); }
+.ids-color-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.ids-color-dialog h2 { margin: 0 0 16px; font-size: 17px; }
+.ids-color-field { display: grid; gap: 6px; margin-bottom: 12px; }
+.ids-color-field input { width: 100%; min-width: 0; }
+.ids-color-field input[type="color"] { height: 64px; padding: 4px; cursor: pointer; }
+.ids-color-dialog [role="status"]:empty { display: none; }
+.ids-color-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .ids-table-panel tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* 重排仅显示本地草稿, 插入提示与列宽手柄保持独立. */
 .ids-order-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

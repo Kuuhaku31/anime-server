@@ -176,21 +176,30 @@ export class IdsStore extends EventTarget {
   }
 
   /** 开始编辑已有元数据的样式, 重复 Bangumi ID 共用同一份旧值快照. */
-  editStyle(row: ViewIdsRow): void {
+  editStyle(row: ViewIdsRow, field: IdsStyleDraft["field"]): boolean {
     if (!this.current || this.loading || this.writing || row.bgm_ani_update_at === null) {
       this.error = row.bgm_ani_update_at === null
         ? "动画元数据不存在, 请先同步 Bangumi 信息."
         : "请等待当前请求完成后再编辑.";
       this.notify();
-      return;
+      return false;
     }
-    if (!this.styleDrafts.has(row.bgm_ani_id)) {
+    const draft = this.styleDrafts.get(row.bgm_ani_id);
+    if (draft && draft.field !== field && draft.dirty) {
+      this.error = "该动画还有未保存的字段修改, 请先保存或取消当前编辑.";
+      this.notify();
+      return false;
+    }
+    if (!draft || draft.field !== field) {
       this.styleDrafts.set(row.bgm_ani_id, {
         original: { bgm_ani_id: row.bgm_ani_id, color: row.color, class: row.class },
+        field,
         color: colorHex(row.color), class: row.class ?? "", dirty: false, saving: false, error: null,
       });
     }
+    this.error = null;
     this.notify();
+    return true;
   }
 
   /** 更新共享字段输入而不重绘, 避免中断光标或原生颜色选择器. */
@@ -218,13 +227,13 @@ export class IdsStore extends EventTarget {
     this.notify();
   }
 
-  /** 保存动画样式并原地同步所有重复行, 不重新查询或移动当前列表. */
-  async saveStyle(id: number): Promise<void> {
+  /** 保存并同步所有重复行, 应用颜色时保留编辑器并更新并发校验快照. */
+  async saveStyle(id: number, keepEditing = false): Promise<boolean> {
     const draft = this.styleDrafts.get(id);
     if (!draft || !this.current || this.loading || this.writing) {
       this.error = "当前无法保存动画样式, 请等待请求完成或重新打开编辑.";
       this.notify();
-      return;
+      return false;
     }
     let color: number | null;
     try {
@@ -232,7 +241,16 @@ export class IdsStore extends EventTarget {
     } catch (error) {
       draft.error = error instanceof Error ? error.message : String(error);
       this.notify();
-      return;
+      return false;
+    }
+    if (!draft.dirty) {
+      if (keepEditing) {
+        draft.color = colorHex(draft.original.color);
+        draft.class = draft.original.class ?? "";
+        draft.error = null;
+      } else this.styleDrafts.delete(id);
+      this.notify();
+      return true;
     }
     draft.saving = true;
     draft.error = null;
@@ -248,12 +266,19 @@ export class IdsStore extends EventTarget {
         row.color = style.color;
         row.class = style.class;
       }
-      this.styleDrafts.delete(id);
+      if (keepEditing) {
+        draft.original = style;
+        draft.color = colorHex(style.color);
+        draft.class = style.class ?? "";
+        draft.dirty = false;
+      } else this.styleDrafts.delete(id);
       this.showPage();
       this.error = null;
       this.message = `动画 ${id} 的颜色和分类已保存.`;
+      return true;
     } catch (error) {
       draft.error = `样式保存失败或结果未确认: ${error instanceof Error ? error.message : String(error)}. 输入已保留, 可刷新核对.`;
+      return false;
     } finally {
       draft.saving = false;
       this.loading = false;
