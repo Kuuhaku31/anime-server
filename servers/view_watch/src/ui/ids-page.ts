@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-page.ts
-// 按数据库字段顺序展示只读动画 ID 列表及关联计数.
+// 展示动画 ID 关联信息, 支持拖动重排并保存完整默认顺序.
 
 import { IDS_FIELDS, type IdsQuery } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -30,18 +30,39 @@ export function idsPage(root: HTMLElement): void {
   const toolbar = element("section", undefined, "toolbar panel");
   const summary = element("div", "", "summary");
   const controls = element("div", undefined, "toolbar-controls");
-  toolbar.append(summary, controls);
+  const orderActions = element("div", undefined, "ids-order-controls");
+  const saveOrder = button("保存此顺序为默认", () => { void store.saveOrder(); }, "primary");
+  const discardOrder = button("放弃调整", () => { void store.discardOrder(); });
+  const orderMessage = element("span", "", "muted");
+  orderMessage.setAttribute("role", "status");
+  orderActions.append(saveOrder, discardOrder, orderMessage);
+  toolbar.append(summary, controls, orderActions);
   controls.append(idsFilters(store), pagination(store));
   const table = idsTable(store, controls);
   content.append(toolbar, table);
   main.append(error, content);
   root.append(header, main);
   store.addEventListener("change", () => {
-    status.textContent = store.error ? "连接异常" : store.loading ? "刷新中" : store.initialized ? "已连接" : "连接中";
+    status.textContent = store.saving ? "保存中" : store.error ? "连接异常" : store.loading ? "刷新中" : store.initialized ? "已连接" : "连接中";
     updated.textContent = `最近刷新 ${store.updatedAt?.toLocaleTimeString() ?? "-"}`;
     error.textContent = store.error ?? "";
     error.hidden = !store.error;
-    summary.textContent = `筛选结果 ${store.page.total} 行 | 只读 | 同类关联展示最小 ID, 计数包含全部关联`;
+    summary.textContent = `筛选结果 ${store.page.total} 行 | 同类关联展示最小 ID, 计数包含全部关联`;
+    refresh.disabled = store.loading || store.saving || store.orderChanged;
+    saveOrder.disabled = !store.canSaveOrder;
+    saveOrder.textContent = store.saving ? "保存中..." : "保存此顺序为默认";
+    discardOrder.hidden = !store.orderChanged;
+    discardOrder.disabled = store.saving || store.loading;
+    orderMessage.textContent = store.message ?? (store.query.search.trim()
+      ? "搜索时仅查看结果, 清除搜索后可调整并保存完整顺序."
+      : store.orderChanged ? "顺序尚未保存, 可继续翻页调整. 保存后 index 将从 1 重新编号."
+        : "拖动行调整顺序, 或聚焦行内手柄后按 Alt+上/下方向键移动.");
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (store.orderChanged || store.saving) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
   });
   void store.refresh();
 }
@@ -88,10 +109,18 @@ function idsFilters(store: IdsStore): HTMLElement {
   } catch { message.textContent = "无法读取每页数量设置."; }
   pageSize.value = String(store.query.pageSize);
   filters.append(pageSize, message);
+  store.addEventListener("change", () => {
+    search.disabled = sort.disabled = direction.disabled = store.orderChanged || store.saving;
+    pageSize.disabled = store.loading || store.saving;
+    if (store.orderChanged || store.saving) {
+      window.clearTimeout(timer);
+      search.value = store.query.search;
+    }
+  });
   return filters;
 }
 
-/** 创建按 index 区分重复动画的只读表格, 保持用户指定的列顺序. */
+/** 创建按 index 区分重复动画的可重排表格, 保持既有字段列顺序. */
 function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const section = element("section", undefined, "panel table-panel ids-table-panel");
   const scroll = element("div", undefined, "table-scroll");
@@ -101,6 +130,8 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const head = element("thead");
   const heading = element("tr");
   const body = element("tbody");
+  /** 当前正在拖动的原始 index, 不从外部拖放内容接受行标识. */
+  let dragged: number | null = null;
   const defaults = IDS_FIELDS.map((field) => field === "index" ? 85
     : field.includes("title") || field.endsWith("_update_at") ? 240
       : field.endsWith("_count") ? 180 : 150);
@@ -134,7 +165,10 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   };
   IDS_FIELDS.forEach((field, index) => {
     columns.append(element("col"));
-    const cell = sortableHeader(field, field, store);
+    const cell = sortableHeader(field, field, store, {
+      disabled: () => store.orderChanged || store.saving,
+      customOrder: () => store.orderChanged,
+    });
     cell.title = field;
     const handle = columnResizer(field, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
@@ -147,17 +181,77 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   scroll.append(table);
   section.append(scroll);
   controls.append(message);
-  /** 在只读行中显示所有字段, 空关联显示为横线而零计数保持可见. */
+  /** 移除拖放目标提示, 避免移动鼠标后遗留多条插入标记. */
+  const clearDropTargets = (): void => {
+    body.querySelectorAll(".ids-drop-before, .ids-drop-after").forEach((row) =>
+      row.classList.remove("ids-drop-before", "ids-drop-after"));
+  };
+  /** 显示当前分页的草稿顺序, 拖动不直接修改数据库. */
   const render = (): void => {
     body.replaceChildren();
     table.setAttribute("aria-busy", String(store.loading));
     for (const row of store.page.items) {
       const tr = element("tr");
       tr.dataset.index = String(row.index);
+      tr.draggable = store.canReorder;
+      tr.addEventListener("dragstart", (event) => {
+        if (!store.canReorder) { event.preventDefault(); return; }
+        dragged = row.index;
+        tr.classList.add("ids-dragging");
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", String(row.index));
+        }
+      });
+      tr.addEventListener("dragover", (event) => {
+        if (dragged === null || !store.canReorder) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        clearDropTargets();
+        if (dragged === row.index) return;
+        const bounds = tr.getBoundingClientRect();
+        tr.classList.add(event.clientY >= bounds.top + bounds.height / 2 ? "ids-drop-after" : "ids-drop-before");
+      });
+      tr.addEventListener("dragleave", (event) => {
+        if (!(event.relatedTarget instanceof Node) || !tr.contains(event.relatedTarget)) {
+          tr.classList.remove("ids-drop-before", "ids-drop-after");
+        }
+      });
+      tr.addEventListener("drop", (event) => {
+        if (dragged === null) return;
+        event.preventDefault();
+        const index = dragged;
+        dragged = null;
+        clearDropTargets();
+        const bounds = tr.getBoundingClientRect();
+        store.moveRow(index, row.index, event.clientY >= bounds.top + bounds.height / 2);
+      });
+      tr.addEventListener("dragend", () => {
+        dragged = null;
+        tr.classList.remove("ids-dragging");
+        clearDropTargets();
+      });
       for (const field of IDS_FIELDS) {
         const value = row[field];
         const text = value === null ? "-" : String(value);
         const cell = element("td");
+        if (field === "index") {
+          const handle = element("button", "↕", "row-drag-handle");
+          handle.type = "button";
+          handle.disabled = !store.canReorder;
+          handle.draggable = store.canReorder;
+          handle.title = "拖动调整顺序, 或按 Alt+上/下方向键逐行移动.";
+          handle.setAttribute("aria-label", `调整 index ${row.index} 的顺序`);
+          handle.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+          handle.addEventListener("keydown", (event) => {
+            if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            if (store.moveBy(row.index, event.key === "ArrowUp" ? -1 : 1)) {
+              body.querySelector<HTMLButtonElement>(`tr[data-index="${row.index}"] .row-drag-handle`)?.focus();
+            }
+          });
+          cell.append(handle);
+        }
         const span = element("span", text, "truncate");
         span.title = text;
         cell.append(span);

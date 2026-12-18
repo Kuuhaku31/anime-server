@@ -1,8 +1,9 @@
 
 # 动画 ID 列表与关联视图
 
-`public.ids` 是按导入顺序保存的 Bangumi 动画列表. `public.view_ids` 为每个列表记录
-提供一行关联信息, 供只读 `/ids` 页面和批量同步工具使用.
+`public.ids` 是按默认顺序保存的 Bangumi 动画列表. `public.view_ids` 为每个列表记录
+提供一行关联信息, 供 `/ids` 页面和批量同步工具使用. 页面只允许修改整体顺序,
+关联字段保持只读.
 
 ## public.ids
 
@@ -16,7 +17,7 @@
 `bgm_ani_id` 只有普通索引, 不设置唯一约束或元数据外键. 可以先导入 ID, 再同步
 尚不存在的 Bangumi 数据. 不同 `index` 可以保存相同的动画 ID.
 
-`index` 不是跨导入稳定的外部标识. `set-ids` 使用事务内
+`index` 不是跨导入或重排稳定的外部标识. `set-ids` 使用事务内
 `TRUNCATE public.ids RESTART IDENTITY`, 随后按文本顺序 COPY `bgm_ani_id`.
 每次覆盖后从 1 重新编号, 重复行不合并. 导入失败时数据和序列重置一起回滚.
 
@@ -26,6 +27,26 @@ cargo run --locked --bin set-ids -- ids.txt
 
 输入文件每行一个正整数, 忽略空行和以 `#` 开头的注释. 不接受旧的多列 ID 格式.
 空文件会清空列表. 覆盖会持有独占表锁, 其他查询或写入可能等待本次事务完成.
+
+## 保存默认顺序
+
+[`ids-order.sql`](../../servers/view_watch/database/ids-order.sql) 安装
+`public.save_ids_order(expected_ids jsonb, ordered_indexes integer[]) RETURNS integer`.
+
+`expected_ids` 是按旧 `index` 升序排列的完整 `[index, bgm_ani_id]` 二元组数组;
+`ordered_indexes` 是按目标顺序排列的全部旧 `index`. 必须包含每条记录且仅一次,
+不能只提交某页或筛选结果, 也不能通过此接口增加, 删除或替换动画 ID.
+
+函数先获取 `ids` 独占锁, 核对当前数据库与旧快照完全相同, 再验证索引排列.
+快照过期返回 HTTP 409, 排列重复, 遗漏或包含未知索引时返回 HTTP 400.
+校验通过后在同一事务内执行 `TRUNCATE ... RESTART IDENTITY`, 按目标顺序重新插入
+原有 `bgm_ani_id`, 返回重建的行数. 新 `index` 从 1 连续编号, 重复动画 ID 完整保留.
+失败会回滚数据和 identity 重置; 不修改任何动画元数据或观看记录.
+
+网页仅获得该函数的 EXECUTE, 不获得 `ids` 表的直接读写权限.
+函数使用固定的 `search_path` 和 `SECURITY DEFINER`, 必须由 `ids` 表所有者安装.
+安装脚本撤销 PUBLIC 的默认 EXECUTE, 随后由授权脚本仅授予网页角色.
+不要添加依赖旧 `index` 长期稳定的外键或外部引用; 未知依赖不会被级联删除.
 
 ## public.view_ids
 
@@ -75,7 +96,10 @@ cargo run --locked --bin set-ids -- ids.txt
 它不使用 `CASCADE`; 未知依赖会导致事务失败, 不会被自动删除. 执行账号需要拥有
 相关表和视图. 不要把此一次性脚本加入服务启动流程或重复运行.
 
-迁移后运行 [`grants.sql`](../../servers/view_watch/database/grants.sql).
-`watch_user` 仅获得 `view_ids` 的 SELECT, 不获得 `ids` 的查询或写入权限.
-Nginx 仅代理 `/rest/view_ids` 的 GET/HEAD, 不暴露 `/rest/ids`.
+迁移后先安装 `ids-order.sql`, 再运行 [`grants.sql`](../../servers/view_watch/database/grants.sql).
+已有新结构时只需备份, 安装顺序函数并更新授权, 不要重复运行一次性 `ids.sql`.
+`watch_user` 获得 `view_ids` 的 SELECT 和顺序函数的 EXECUTE,
+不获得 `ids` 的直接查询或写入权限.
+Nginx 仅代理 `/rest/view_ids` 的 GET/HEAD 和 `/rest/rpc/save_ids_order` 的 POST,
+不暴露 `/rest/ids` 或其他 RPC.
 迁移及授权提交后通知 PostgREST 重新加载 schema.

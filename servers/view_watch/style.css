@@ -110,6 +110,14 @@ a { color: var(--accent); }
 .episode-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .episode-table-panel th, .episode-table-panel td { padding-top: 2px; padding-bottom: 2px; vertical-align: middle; }
 .ids-table-panel th, .ids-table-panel td { padding-top: 3px; padding-bottom: 3px; vertical-align: middle; }
+/* 重排仅显示本地草稿, 插入提示与列宽手柄保持独立. */
+.ids-order-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ids-table-panel tr[draggable="true"] { cursor: grab; }
+.ids-table-panel .row-drag-handle { margin-right: 5px; padding: 0 3px; cursor: grab; color: var(--accent); }
+.ids-table-panel .row-drag-handle:disabled { cursor: not-allowed; }
+.ids-table-panel .ids-dragging { opacity: .45; }
+.ids-table-panel .ids-drop-before td { box-shadow: inset 0 3px var(--accent); }
+.ids-table-panel .ids-drop-after td { box-shadow: inset 0 -3px var(--accent); }
 .episode-table-panel input, .episode-table-panel select, .episode-table-panel button { padding-top: 1px; padding-bottom: 1px; line-height: 1.25; }
 .episode-watched { background: #10251e; }
 .episode-unwatched { background: #251b28; }

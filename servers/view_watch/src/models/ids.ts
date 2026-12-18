@@ -4,7 +4,7 @@
 
 /** 每个 ids.index 对应一行, bigint ID 和计数保留为十进制文本. */
 export interface ViewIdsRow {
-  /** 当前导入列表的顺序主键. */ index: number;
+  /** 当前默认顺序主键, 保存新顺序后重新从 1 编号. */ index: number;
   /** 允许重复的 Bangumi 动画 ID. */ bgm_ani_id: number;
   /** 最小的关联 Dandanplay 动画 ID. */ ddp_ani_id: string | null;
   /** 最小的关联蜜柑订阅 ID. */ mikan_rss_id: number | null;

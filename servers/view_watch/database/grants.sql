@@ -1,6 +1,6 @@
 
 -- servers/view_watch/database/grants.sql
--- 创建最小权限角色并授予视图查询及观看记录编辑权限.
+-- 创建最小权限角色并授予视图查询, 顺序保存和观看记录编辑权限.
 BEGIN;
 DO $$
 BEGIN
@@ -18,6 +18,8 @@ GRANT USAGE ON SCHEMA public TO watch_user;
 GRANT SELECT ON public.view_watch TO watch_user;
 GRANT SELECT ON public.view_watch_episode TO watch_user;
 GRANT SELECT ON public.view_ids TO watch_user;
+-- 顺序修改仅通过完整快照校验的函数执行, 不授予 ids 表的直接读写权限.
+GRANT EXECUTE ON FUNCTION public.save_ids_order(jsonb, integer[]) TO watch_user;
 GRANT SELECT (file_sha256, ddp_epi_id) ON public.media_file TO watch_user;
 GRANT UPDATE (ddp_epi_id) ON public.media_file TO watch_user;
 GRANT SELECT (bgm_epi_id, watched_at, rating) ON public.watch_episode TO watch_user;

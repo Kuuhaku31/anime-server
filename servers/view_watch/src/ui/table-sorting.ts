@@ -7,6 +7,7 @@ import { button, element } from "../utils/dom.ts";
 /** 创建可通过点击或键盘切换排序的表头, 切换字段时从升序第一页开始. */
 export function sortableHeader<Field extends string>(
   label: string, field: NoInfer<Field>, store: SortingStore<Field>,
+  options: HeaderSortOptions = {},
 ): HTMLTableCellElement {
   const cell = element("th");
   cell.scope = "col";
@@ -22,11 +23,14 @@ export function sortableHeader<Field extends string>(
 
   /** 同步服务端查询条件对应的方向和无障碍状态. */
   const update = (): void => {
-    const current = store.query.sort === field;
+    const custom = options.customOrder?.() ?? false;
+    const current = !custom && store.query.sort === field;
     const ascending = store.query.direction === "asc";
+    control.disabled = options.disabled?.() ?? false;
     cell.setAttribute("aria-sort", current ? ascending ? "ascending" : "descending" : "none");
     indicator.textContent = current ? ascending ? "↑" : "↓" : "↕";
-    control.title = `${label}: ${current ? `当前${ascending ? "升序" : "降序"}, ` : ""}点击按${current && ascending ? "降序" : "升序"}排序`;
+    control.title = custom ? `${label}: 手工顺序未保存, 请先保存或放弃调整.`
+      : `${label}: ${current ? `当前${ascending ? "升序" : "降序"}, ` : ""}点击按${current && ascending ? "降序" : "升序"}排序`;
     control.setAttribute("aria-label", control.title);
   };
   store.addEventListener("change", update);
@@ -45,6 +49,12 @@ export function bindSortControls<Field extends string>(
   };
   store.addEventListener("change", update);
   update();
+}
+
+/** 页面可选的排序锁定和手工排列状态. */
+interface HeaderSortOptions {
+  /** 是否暂停字段排序, 防止覆盖当前编辑. */ disabled?: () => boolean;
+  /** 是否正在显示尚未保存的手工顺序. */ customOrder?: () => boolean;
 }
 
 /** 排序控件依赖的最小查询和事件接口. */

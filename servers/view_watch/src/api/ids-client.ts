@@ -1,14 +1,50 @@
 
 // servers/view_watch/src/api/ids-client.ts
-// 只读查询动画 ID 视图, 显式限定字段顺序并保护 bigint 精度.
+// 查询完整动画 ID 视图并通过受限接口保存顺序, 保护 bigint 精度.
 
 import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type ViewIdsRow } from "../models/ids.ts";
 import { responseError } from "./postgrest-client.ts";
 
-/** 查询动画 ID 视图, 不提供任何写入接口. */
+/** 查询动画 ID 视图, 仅允许通过完整快照保存默认顺序. */
 export class IdsClient {
-  /** 获取稳定排序的一页记录和精确总数. */
-  async list(query: IdsQuery, signal: AbortSignal): Promise<IdsPage> {
+  /** 分批读取完整结果, 防止服务端行数上限导致重排遗漏记录. */
+  async listAll(query: IdsQuery, signal: AbortSignal): Promise<IdsPage> {
+    const items: ViewIdsRow[] = [];
+    const indexes = new Set<number>();
+    let total: number | null = null;
+    do {
+      const page = await this.listRange(query, items.length, signal);
+      if (total !== null && total !== page.total) throw new Error("列表在加载期间发生变化, 请刷新后重试.");
+      total = page.total;
+      if ((!page.items.length && items.length < total) || items.length + page.items.length > total) {
+        throw new Error("未能取得完整动画 ID 列表, 请刷新后重试.");
+      }
+      for (const row of page.items) {
+        if (indexes.has(row.index)) throw new Error("列表顺序在加载期间发生变化, 请刷新后重试.");
+        indexes.add(row.index);
+        items.push(row);
+      }
+    } while (items.length < total);
+    return { items, total };
+  }
+
+  /** 提交完整旧快照和新排列, 由数据库校验并原子重建 index. */
+  async saveOrder(rows: readonly ViewIdsRow[]): Promise<void> {
+    const response = await fetch("/rest/rpc/save_ids_order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expected_ids: rows.map((row) => [row.index, row.bgm_ani_id]).sort((left, right) => left[0] - right[0]),
+        ordered_indexes: rows.map((row) => row.index),
+      }),
+    });
+    if (!response.ok) throw await responseError(response);
+    const count: unknown = await response.json();
+    if (count !== rows.length) throw new Error("顺序保存结果与提交行数不一致, 请刷新核对.");
+  }
+
+  /** 按实际接收数量推进读取范围, 保留数据库端的搜索和稳定排序. */
+  private async listRange(query: IdsQuery, start: number, signal: AbortSignal): Promise<IdsPage> {
     const params = new URLSearchParams();
     params.set("select", IDS_FIELDS.map((field) => IDS_BIGINT_FIELDS.has(field) ? `${field}::text` : field).join(","));
     if (!IDS_FIELDS.includes(query.sort) || !["asc", "desc"].includes(query.direction)) throw new Error("无效排序.");
@@ -32,10 +68,9 @@ export class IdsClient {
       }
       params.set("or", `(${filters.join(",")})`);
     }
-    const start = query.page * query.pageSize;
-    if (!Number.isSafeInteger(start + query.pageSize)) throw new Error("分页范围超出安全整数范围.");
+    if (!Number.isSafeInteger(start + 1000)) throw new Error("分页范围超出安全整数范围.");
     const response = await fetch(`/rest/view_ids?${params}`, {
-      headers: { Range: `${start}-${start + query.pageSize - 1}`, "Range-Unit": "items", Prefer: "count=exact" },
+      headers: { Range: `${start}-${start + 999}`, "Range-Unit": "items", Prefer: "count=exact" },
       signal,
     });
     if (!response.ok && response.status !== 416) throw await responseError(response);
