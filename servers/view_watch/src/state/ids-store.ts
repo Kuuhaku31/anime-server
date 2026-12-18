@@ -1,9 +1,9 @@
 
 // servers/view_watch/src/state/ids-store.ts
-// 管理完整动画 ID 快照, 分页重排草稿和默认顺序保存.
+// 管理浏览器中的完整动画 ID 列表, 本地排序, 分页和默认顺序保存.
 
 import { IdsClient } from "../api/ids-client.ts";
-import type { IdsPage, IdsQuery, ViewIdsRow } from "../models/ids.ts";
+import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type ViewIdsRow } from "../models/ids.ts";
 
 /** 保存动画 ID 页面的独立查询和加载状态. */
 export class IdsStore extends EventTarget {
@@ -21,8 +21,8 @@ export class IdsStore extends EventTarget {
   initialized = false;
   /** 是否正在提交默认顺序. */
   saving = false;
-  /** 是否存在尚未保存的手工重排. */
-  orderChanged = false;
+  /** 当前是否为手工排列, 不对应任何表头排序方向. */
+  manualOrder = false;
   /** 顺序操作的可见反馈. */
   message: string | null = null;
 
@@ -36,13 +36,19 @@ export class IdsStore extends EventTarget {
     return this.canReorder && this.rows.length > 0;
   }
 
-  /** 查询条件变化时重新读取, 翻页仅切换完整草稿的显示范围. */
+  /** 搜索变化时重新读取, 排序和分页直接作用于浏览器中的完整列表. */
   setQuery(change: Partial<IdsQuery>): void {
     const query = { ...this.query, ...change };
-    const changed = query.search !== this.query.search || query.sort !== this.query.sort
-      || query.direction !== this.query.direction;
-    if (this.saving || (this.orderChanged && changed)) {
-      this.error = "请先保存当前顺序或放弃调整, 再修改筛选和排序.";
+    const searchChanged = query.search !== this.query.search;
+    const sortChanged = query.sort !== this.query.sort || query.direction !== this.query.direction
+      || (this.manualOrder && (change.sort !== undefined || change.direction !== undefined));
+    if (this.saving) {
+      this.error = "正在保存默认顺序, 请等待请求完成.";
+      this.notify();
+      return;
+    }
+    if (!IDS_FIELDS.includes(query.sort) || !["asc", "desc"].includes(query.direction)) {
+      this.error = "无效排序.";
       this.notify();
       return;
     }
@@ -52,20 +58,33 @@ export class IdsStore extends EventTarget {
       this.notify();
       return;
     }
-    this.query = query;
-    if (!changed && this.current) {
+    if (!searchChanged && this.current) {
+      if (sortChanged) {
+        try {
+          this.rows = sortRows(this.rows, query);
+        } catch (error) {
+          this.error = `排序失败: ${error instanceof Error ? error.message : String(error)}`;
+          this.notify();
+          return;
+        }
+        this.manualOrder = false;
+        this.message = null;
+        this.error = null;
+      }
+      this.query = query;
       this.showPage();
       this.notify();
     } else {
+      this.query = query;
       this.message = null;
       void this.load();
     }
   }
 
-  /** 刷新服务器快照, 不静默丢弃待保存的顺序. */
+  /** 重新读取服务器列表, 保存请求执行期间禁止刷新. */
   async refresh(): Promise<boolean> {
-    if (this.saving || this.orderChanged) {
-      this.error = "请先保存当前顺序或放弃调整后再刷新.";
+    if (this.saving) {
+      this.error = "正在保存默认顺序, 请等待请求完成.";
       this.notify();
       return false;
     }
@@ -91,7 +110,7 @@ export class IdsStore extends EventTarget {
     const [row] = this.rows.splice(from, 1);
     const position = this.rows.findIndex((item) => item.index === target) + (after ? 1 : 0);
     this.rows.splice(position, 0, row);
-    this.orderChanged = this.rows.some((item, offset) => item.index !== this.originalOrder[offset]);
+    this.manualOrder = true;
     this.query.page = Math.floor(position / this.query.pageSize);
     this.error = null;
     this.message = null;
@@ -113,18 +132,6 @@ export class IdsStore extends EventTarget {
     return this.moveRow(index, target.index, direction > 0);
   }
 
-  /** 放弃本地草稿并重新查询服务器, 不回写数据库. */
-  async discardOrder(): Promise<void> {
-    if (this.saving) {
-      this.error = "正在保存默认顺序, 请等待请求完成.";
-      this.notify();
-      return;
-    }
-    this.orderChanged = false;
-    this.message = null;
-    await this.load();
-  }
-
   /** 原子保存完整列表, 成功后以新的 index 升序显示第一页. */
   async saveOrder(): Promise<void> {
     if (!this.canSaveOrder) {
@@ -139,13 +146,13 @@ export class IdsStore extends EventTarget {
     this.notify();
     try {
       await this.client.saveOrder(this.rows);
-      this.orderChanged = false;
+      this.manualOrder = false;
       this.query = { ...this.query, sort: "index", direction: "asc", page: 0 };
       const refreshed = await this.load();
       this.message = refreshed ? "已保存为默认顺序, index 已从 1 重新编号."
         : "默认顺序已保存, 但列表刷新失败, 请重试刷新.";
     } catch (error) {
-      this.error = `顺序保存失败或结果未确认: ${error instanceof Error ? error.message : String(error)}. 可重试, 或放弃本地调整并刷新核对.`;
+      this.error = `顺序保存失败或结果未确认: ${error instanceof Error ? error.message : String(error)}. 可重试, 或点击刷新重新加载列表.`;
     } finally {
       this.saving = false;
       this.loading = false;
@@ -155,10 +162,8 @@ export class IdsStore extends EventTarget {
 
   /** 查询和顺序保存客户端. */
   private readonly client = new IdsClient();
-  /** 完整筛选结果, 手工重排不会丢失其他分页记录. */
+  /** 当前完整列表及其显示顺序, 排序和拖动共用此状态. */
   private rows: ViewIdsRow[] = [];
-  /** 最近一次成功查询的排列, 用于判断草稿是否恢复原状. */
-  private originalOrder: number[] = [];
   /** 当前数据是否完整且对应当前查询条件. */
   private current = false;
   /** 当前读取请求取消控制器. */
@@ -178,10 +183,9 @@ export class IdsStore extends EventTarget {
     try {
       const page = await this.client.listAll({ ...this.query }, controller.signal);
       if (request !== this.request) return false;
-      this.rows = page.items;
-      this.originalOrder = this.rows.map((row) => row.index);
+      this.rows = sortRows(page.items, this.query);
       this.showPage();
-      this.orderChanged = false;
+      this.manualOrder = false;
       this.current = true;
       this.error = null;
       this.initialized = true;
@@ -199,7 +203,7 @@ export class IdsStore extends EventTarget {
     }
   }
 
-  /** 从完整草稿截取当前页, 并修正超出结果范围的页码. */
+  /** 从当前完整列表截取一页, 并修正超出结果范围的页码. */
   private showPage(): void {
     this.query.page = Math.min(this.query.page, Math.max(0, Math.ceil(this.rows.length / this.query.pageSize) - 1));
     const start = this.query.page * this.query.pageSize;
@@ -210,4 +214,32 @@ export class IdsStore extends EventTarget {
   private notify(): void {
     this.dispatchEvent(new Event("change"));
   }
+}
+
+/** 按字段排序完整列表, bigint 保持整数精度, 空值始终置后且同值按 index 升序. */
+function sortRows(rows: readonly ViewIdsRow[], query: IdsQuery): ViewIdsRow[] {
+  return [...rows].sort((left, right) => {
+    const a = left[query.sort];
+    const b = right[query.sort];
+    if (a === null) return b === null ? left.index - right.index : 1;
+    if (b === null) return -1;
+    let compared: number;
+    if (IDS_BIGINT_FIELDS.has(query.sort)) {
+      const first = BigInt(a);
+      const second = BigInt(b);
+      compared = first < second ? -1 : first > second ? 1 : 0;
+    } else if (typeof a === "number" && typeof b === "number") {
+      compared = a - b;
+    } else if (query.sort.endsWith("_update_at")) {
+      const first = Date.parse(String(a));
+      const second = Date.parse(String(b));
+      if (!Number.isFinite(first) || !Number.isFinite(second)) {
+        throw new Error(`${query.sort} 包含无效时间.`);
+      }
+      compared = first - second;
+    } else {
+      compared = String(a).localeCompare(String(b));
+    }
+    return (query.direction === "asc" ? compared : -compared) || left.index - right.index;
+  });
 }

@@ -32,10 +32,9 @@ export function idsPage(root: HTMLElement): void {
   const controls = element("div", undefined, "toolbar-controls");
   const orderActions = element("div", undefined, "ids-order-controls");
   const saveOrder = button("保存此顺序为默认", () => { void store.saveOrder(); }, "primary");
-  const discardOrder = button("放弃调整", () => { void store.discardOrder(); });
   const orderMessage = element("span", "", "muted");
   orderMessage.setAttribute("role", "status");
-  orderActions.append(saveOrder, discardOrder, orderMessage);
+  orderActions.append(saveOrder, orderMessage);
   toolbar.append(summary, controls, orderActions);
   controls.append(idsFilters(store), pagination(store));
   const table = idsTable(store, controls);
@@ -48,18 +47,16 @@ export function idsPage(root: HTMLElement): void {
     error.textContent = store.error ?? "";
     error.hidden = !store.error;
     summary.textContent = `筛选结果 ${store.page.total} 行 | 同类关联展示最小 ID, 计数包含全部关联`;
-    refresh.disabled = store.loading || store.saving || store.orderChanged;
+    refresh.disabled = store.loading || store.saving;
     saveOrder.disabled = !store.canSaveOrder;
     saveOrder.textContent = store.saving ? "保存中..." : "保存此顺序为默认";
-    discardOrder.hidden = !store.orderChanged;
-    discardOrder.disabled = store.saving || store.loading;
     orderMessage.textContent = store.message ?? (store.query.search.trim()
       ? "搜索时仅查看结果, 清除搜索后可调整并保存完整顺序."
-      : store.orderChanged ? "顺序尚未保存, 可继续翻页调整. 保存后 index 将从 1 重新编号."
-        : "拖动行调整顺序, 或聚焦行后按 Alt+上/下方向键移动.");
+      : store.manualOrder ? "当前为手工排列, 可随时点击表头排序; 点击 index 表头恢复索引顺序."
+        : "拖动行或按 Alt+上/下方向键调整顺序, 点击表头排序, 保存后 index 将重新编号.");
   });
   window.addEventListener("beforeunload", (event) => {
-    if (store.orderChanged || store.saving) {
+    if (store.saving) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -110,9 +107,10 @@ function idsFilters(store: IdsStore): HTMLElement {
   pageSize.value = String(store.query.pageSize);
   filters.append(pageSize, message);
   store.addEventListener("change", () => {
-    search.disabled = sort.disabled = direction.disabled = store.orderChanged || store.saving;
+    search.disabled = store.saving;
+    sort.disabled = direction.disabled = store.loading || store.saving;
     pageSize.disabled = store.loading || store.saving;
-    if (store.orderChanged || store.saving) {
+    if (store.saving) {
       window.clearTimeout(timer);
       search.value = store.query.search;
     }
@@ -166,8 +164,8 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   IDS_FIELDS.forEach((field, index) => {
     columns.append(element("col"));
     const cell = sortableHeader(field, field, store, {
-      disabled: () => store.orderChanged || store.saving,
-      customOrder: () => store.orderChanged,
+      disabled: () => store.loading || store.saving,
+      customOrder: () => store.manualOrder,
     });
     cell.title = field;
     const handle = columnResizer(field, widths, index, defaults[index], updateWidths, saveWidths);
@@ -186,7 +184,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     body.querySelectorAll(".ids-drop-before, .ids-drop-after").forEach((row) =>
       row.classList.remove("ids-drop-before", "ids-drop-after"));
   };
-  /** 显示当前分页的草稿顺序, 拖动不直接修改数据库. */
+  /** 显示浏览器列表当前页的顺序, 拖动不直接修改数据库. */
   const render = (): void => {
     body.replaceChildren();
     table.setAttribute("aria-busy", String(store.loading));

@@ -13,7 +13,7 @@ export function sortableHeader<Field extends string>(
   cell.scope = "col";
   const control = button("", () => store.setQuery({
     sort: field,
-    direction: store.query.sort === field && store.query.direction === "asc" ? "desc" : "asc",
+    direction: !options.customOrder?.() && store.query.sort === field && store.query.direction === "asc" ? "desc" : "asc",
     page: 0,
   }), "column-sort");
   const indicator = element("span", "", "sort-indicator");
@@ -21,7 +21,7 @@ export function sortableHeader<Field extends string>(
   control.append(element("span", label, "column-title"), indicator);
   cell.append(control);
 
-  /** 同步服务端查询条件对应的方向和无障碍状态. */
+  /** 同步当前字段排序的方向和无障碍状态, 手工排列时不标记已排序字段. */
   const update = (): void => {
     const custom = options.customOrder?.() ?? false;
     const current = !custom && store.query.sort === field;
@@ -29,8 +29,7 @@ export function sortableHeader<Field extends string>(
     control.disabled = options.disabled?.() ?? false;
     cell.setAttribute("aria-sort", current ? ascending ? "ascending" : "descending" : "none");
     indicator.textContent = current ? ascending ? "↑" : "↓" : "↕";
-    control.title = custom ? `${label}: 手工顺序未保存, 请先保存或放弃调整.`
-      : `${label}: ${current ? `当前${ascending ? "升序" : "降序"}, ` : ""}点击按${current && ascending ? "降序" : "升序"}排序`;
+    control.title = `${label}: ${current ? `当前${ascending ? "升序" : "降序"}, ` : ""}点击按${current && ascending ? "降序" : "升序"}排序`;
     control.setAttribute("aria-label", control.title);
   };
   store.addEventListener("change", update);
@@ -53,16 +52,16 @@ export function bindSortControls<Field extends string>(
 
 /** 页面可选的排序锁定和手工排列状态. */
 interface HeaderSortOptions {
-  /** 是否暂停字段排序, 防止覆盖当前编辑. */ disabled?: () => boolean;
-  /** 是否正在显示尚未保存的手工顺序. */ customOrder?: () => boolean;
+  /** 是否因正在加载或提交而暂停字段排序. */ disabled?: () => boolean;
+  /** 是否正在显示不对应字段排序的手工排列. */ customOrder?: () => boolean;
 }
 
 /** 排序控件依赖的最小查询和事件接口. */
 interface SortingStore<Field extends string> extends EventTarget {
   /** 当前排序条件. */
   query: {
-    /** 当前服务端排序字段. */ sort: Field;
-    /** 当前服务端排序方向. */ direction: "asc" | "desc";
+    /** 当前字段排序所使用的列. */ sort: Field;
+    /** 当前字段排序所使用的方向. */ direction: "asc" | "desc";
   };
   /** 更新排序并重置当前页. */
   setQuery(change: {
