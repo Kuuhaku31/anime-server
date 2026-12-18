@@ -16,7 +16,7 @@ cargo run --bin <命令> -- <参数>
 | [`path`](bin/path.md) | 扫描指定目录并同步逻辑路径. |
 | [`media`](bin/media.md) | 为已索引媒体计算并保存哈希. |
 | [`qb`](bin/qb.md) | 同步 qBittorrent 种子快照和文件信息. |
-| `set-ids` | 用文本文件事务性替换 PostgreSQL `public.ids` 内容. |
+| `set-ids` | 按文本顺序替换 PostgreSQL `public.ids`, 从 1 重新编号并保留重复 ID. |
 | `set-db-ids` | 从文本文件重建 SQLite `ids` 表. |
 | `scan-files` | 递归扫描目录并重建 SQLite `file` 表. |
 | `ods2pg` | 按列映射或 ODS 配置块 upsert PostgreSQL 表. 详见 [ODS 导入](ods2pg.md). |
@@ -24,6 +24,10 @@ cargo run --bin <命令> -- <参数>
 `path`, `media`, `qb`, `set-ids`, `set-db-ids` 和 `scan-files` 会写入数据库.
 运行前核对数据库位置, 输入路径和所选 folder ID.
 所有 PostgreSQL 工具使用 `PG_DB`; `ods2pg` 可使用命令行连接参数覆盖环境设置.
+
+`set-ids <输入文件>` 只读取一列正整数 `bgm_ani_id`. 每次覆盖会清空旧列表并重置
+`index` identity, 失败时数据和编号一起回滚. 空文件会清空列表.
+表结构, 顺序和关联视图规则见 [ID 列表与关联视图](ids-schema.md).
 
 ## Bangumi 和 Dandanplay
 
@@ -60,6 +64,9 @@ Dandanplay 参数优先级, 缓存结构和配置文件见
 `mikan-upsert <mikan-rss-id> [bgm_ani_id]` 使用 PostgreSQL 连接配置.
 省略动画 ID 时, 已有订阅保留原关联, 新订阅的关联为 NULL.
 已有订阅的标题和同步时间不变.
+
+`view_ids` 每个列表 index 只展示最小的关联 Dandanplay 和 Mikan ID.
+不指定 ID 的 `mikan` 与 `ddp` 批量同步只读取这些代表记录, 不展开其余关联.
 
 ## Markdown 和 JSON
 

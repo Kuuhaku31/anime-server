@@ -57,6 +57,8 @@ Torrent 文件哈希与逻辑路径哈希均不使用内容外键.
 - `public.view_media_file` 关联媒体与逻辑路径, Torrent, Mikan 和 Dandanplay 数据.
 - `public.view_watch` 提供文件和种子页面所需的数据.
 - `public.view_watch_episode` 提供观看剧集页面所需的数据.
+- `public.view_ids` 按 `ids.index` 提供动画 ID, 代表关联及独立计数, 字段顺序见
+  [ID 列表与关联视图](ids-schema.md).
 
 `view_watch` 使用 folder ID 和逻辑相对路径标识文件.
 `view_watch_episode` 包含动画与剧集信息, 观看状态, 评分, 放送日期,

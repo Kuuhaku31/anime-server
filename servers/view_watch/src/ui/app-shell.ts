@@ -4,21 +4,14 @@
 
 import { WatchStore } from "../state/watch-store.ts";
 import { button, element } from "../utils/dom.ts";
+import { pageNavigation } from "./page-navigation.ts";
 
 /** 构建页面外壳, 将统计放入工具栏并保持连接状态同步. */
 export function appShell(root: HTMLElement, store: WatchStore, toolbar: HTMLElement): HTMLElement {
   const header = element("header");
   const title = element("div");
   title.append(element("h1", "Anime Watch"));
-  const nav = element("nav", undefined, "page-nav");
-  nav.setAttribute("aria-label", "页面导航");
-  const files = element("a", "文件和种子");
-  files.href = "/";
-  files.setAttribute("aria-current", "page");
-  const episodes = element("a", "观看剧集");
-  episodes.href = "/episodes";
-  nav.append(files, episodes);
-  title.append(nav);
+  title.append(pageNavigation("/"));
   const actions = element("div", undefined, "header-actions");
   const status = element("span", "连接中", "status");
   const refresh = button("刷新", () => { void store.refresh(); });

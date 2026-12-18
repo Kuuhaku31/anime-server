@@ -35,3 +35,16 @@ export function link(url: string | null, label: string): HTMLElement {
     return element("span", "无效链接");
   }
 }
+
+/** 创建带无障碍标签的选择控件. */
+export function select(label: string, options: string[][], change: (value: string) => void): HTMLSelectElement {
+  const node = element("select");
+  node.setAttribute("aria-label", label);
+  for (const [value, text] of options) {
+    const option = element("option", text);
+    option.value = value;
+    node.append(option);
+  }
+  node.addEventListener("change", () => change(node.value));
+  return node;
+}

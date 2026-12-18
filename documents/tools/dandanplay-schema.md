@@ -58,6 +58,7 @@
 ## 同步行为
 
 - `ddp` 根据 `public.view_ids.ddp_ani_id` 同步动画及剧集.
+  同一 Bangumi ID 的多个关联只取最小 Dandanplay ID, 其他关联反映在 `ddp_anime_count`.
 - `ddp-pkg` 同步指定动画的动画信息和剧集.
 - `ddp-danmaku-db` 获取单集弹幕并按 `(ddp_epi_id, cid)` upsert.
 - 单次响应中的重复 `cid` 保留首次出现的记录. 任一记录写入失败时整个事务回滚.

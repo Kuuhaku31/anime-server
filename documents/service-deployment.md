@@ -51,6 +51,9 @@ Compose 语法写成 `$$`; 其他值按 `.env` 和 YAML 规则引用.
 
 `view_watch` 的 `view_watch_episode` 视图需提供 `rating`,
 `bgm_epi_airdate`, `bgm_epi_weekday` 和 `mikan_rss_title` 等页面读取字段.
+动画 ID 页面需要按既定顺序提供 16 列的 `view_ids`, 具体字段见
+[ID 列表与关联视图](tools/ids-schema.md). 升级旧数据库时先完成下节备份和一次性迁移,
+再运行授权脚本.
 `watch_episode` 使用 `rating` 字段. 管理员可审阅并应用当前授权脚本:
 
 ```sh
@@ -63,10 +66,62 @@ psql -v ON_ERROR_STOP=1 \
 根目录 `.env` 不会自动导出为 shell 环境变量.
 脚本创建 `watch_user` 和 `watch_gateway`, 并授权视图查询及网页所需写入.
 请先审阅脚本, 再确认实际有效权限和 `PUBLIC` 授权.
-数据库视图必须已经提供网页依赖的列; `episode_airdate.sql` 是当前视图定义的 SQL 来源.
+数据库视图必须已经提供网页依赖的列; `episode_airdate.sql` 是观看视图定义来源,
+`ids.sql` 是有序 ID 表和关联视图的一次性迁移来源.
+`watch_user` 仅拥有 `view_ids` 的 SELECT, 不授予 `ids` 的写权限.
 PostgREST 使用 `PGRST_DB_ANON_ROLE` 作为匿名角色.
 连接账号 `PG_USER` 必须能够切换到该角色. 当前授权脚本将 `watch_user` 授予
 `watch_gateway`; 使用其他连接账号时, 管理员需单独配置相应的角色成员关系.
+
+## ids 迁移前完整备份
+
+任何本次迁移或授权修改之前, 先将目标数据库完整备份到 `/mnt/C/bk`.
+备份包括 schema, 全部数据, 视图, 约束, 索引, 所有者及授权, 不按表过滤.
+`--create` 保存数据库创建信息. 集群级角色不属于单个数据库备份, 跨集群恢复时需
+预先准备角色和扩展.
+
+下面命令假定已通过安全方式设置 `PG_*`, 不会自动读取根目录 `.env`.
+使用不输出密码的 libpq 环境变量连接, 不把密码写入命令参数或日志.
+
+```sh
+(
+  set -eu
+  umask 077
+  export PGHOST="$PG_HOST" PGPORT="$PG_PORT" PGUSER="$PG_USER" PGDATABASE="$PG_DB"
+  export PGPASSWORD="$PG_PASSWORD"
+  backup="/mnt/C/bk/${PG_DB}-before-ids-$(date -u +%Y%m%dT%H%M%SZ)-$$.dump"
+  test -d /mnt/C/bk && test -w /mnt/C/bk
+  test ! -e "$backup" && test ! -e "$backup.partial"
+  pg_dump --no-password --format=custom --create --lock-wait-timeout=10s \
+    --file="$backup.partial"
+  test -s "$backup.partial"
+  pg_restore --create --list "$backup.partial" > "$backup.toc"
+  pg_restore --create --file=/dev/null "$backup.partial"
+  ln "$backup.partial" "$backup"
+  rm -- "$backup.partial"
+  sha256sum "$backup" > "$backup.sha256"
+  printf 'Backup: %s\n' "$backup"
+)
+```
+
+任一步失败即停止, 不继续数据库修改. 恢复清单检查对象清单, 全档案读取检查压缩
+数据块可读性, 但不替代隔离环境中的实际恢复演练. 保留备份和校验文件, 不提交到 Git.
+首次升级应先在隔离数据库恢复备份并验证迁移, 再对原目标执行:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 \
+  -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" \
+  -f servers/view_watch/database/ids.sql
+psql -X -v ON_ERROR_STOP=1 \
+  -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" \
+  -f servers/view_watch/database/grants.sql
+```
+
+迁移为一次性操作, 再次运行会拒绝已迁移的结构. 使用原对象所有者执行, 自定义授权,
+表设置或未知依赖需先审阅. 迁移重新绑定观看视图依赖, 不级联删除其他对象.
+迁移后确认 `ids` 的原有行仍在, `view_ids` 每个 index 一行, 列顺序正确且网页角色
+不能写入 `ids`. 新版 Nginx 只开放 `/rest/view_ids` 的 GET/HEAD; 发布新版静态网页时
+也需要更新该代理配置.
 
 ## 构建和启动
 

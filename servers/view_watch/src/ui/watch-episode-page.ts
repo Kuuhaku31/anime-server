@@ -4,7 +4,9 @@
 
 import type { EpisodeQuery, WatchEpisodeRow } from "../models/watch-episode.ts";
 import { localDateTime, WatchEpisodeStore } from "../state/watch-episode-store.ts";
-import { button, element } from "../utils/dom.ts";
+import { button, element, select } from "../utils/dom.ts";
+import { columnResizer } from "./column-resizer.ts";
+import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
 
 /** 构建独立的观看剧集页面并启动首次查询. */
@@ -13,15 +15,7 @@ export function episodePage(root: HTMLElement): void {
   const header = element("header");
   const title = element("div");
   title.append(element("h1", "Anime Watch"));
-  const nav = element("nav", undefined, "page-nav");
-  nav.setAttribute("aria-label", "页面导航");
-  const home = element("a", "文件和种子");
-  home.href = "/";
-  const current = element("a", "观看剧集");
-  current.href = "/episodes";
-  current.setAttribute("aria-current", "page");
-  nav.append(home, current);
-  title.append(nav);
+  title.append(pageNavigation("/episodes"));
   const actions = element("div", undefined, "header-actions");
   const status = element("span", "连接中", "status");
   const refresh = button("刷新", () => { void store.refresh(); });
@@ -150,51 +144,7 @@ function episodeTable(store: WatchEpisodeStore, controls: HTMLElement): HTMLElem
     const th = element("th");
     th.scope = "col";
     th.append(element("span", name, "column-title"));
-    const handle = element("span", undefined, "column-resizer");
-    handle.tabIndex = 0;
-    handle.setAttribute("role", "separator");
-    handle.setAttribute("aria-orientation", "vertical");
-    handle.setAttribute("aria-label", `调整${name}列宽`);
-    handle.setAttribute("aria-valuemin", "50");
-    handle.setAttribute("aria-valuemax", "4000");
-    /** 当前拖动的指针及起始位置. */
-    let drag: {
-      /** 正在拖动的指针标识. */ pointerId: number;
-      /** 拖动起始水平坐标. */ x: number;
-      /** 拖动起始列宽. */ width: number;
-    } | null = null;
-    handle.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      drag = { pointerId: event.pointerId, x: event.clientX, width: widths[index] };
-      handle.setPointerCapture(event.pointerId);
-    });
-    handle.addEventListener("pointermove", (event) => {
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      widths[index] = Math.max(50, Math.min(4000, Math.round(drag.width + event.clientX - drag.x)));
-      updateWidths();
-    });
-    handle.addEventListener("pointerup", (event) => {
-      if (!drag || drag.pointerId !== event.pointerId) return;
-      drag = null;
-      saveWidths();
-    });
-    handle.addEventListener("pointercancel", () => {
-      if (!drag) return;
-      widths[index] = drag.width;
-      drag = null;
-      updateWidths();
-    });
-    handle.addEventListener("dblclick", () => { widths[index] = defaults[index]; updateWidths(); saveWidths(); });
-    handle.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
-      event.preventDefault();
-      const step = event.shiftKey ? 50 : 10;
-      widths[index] = event.key === "Home" ? defaults[index]
-        : Math.max(50, Math.min(4000, widths[index] + (event.key === "ArrowRight" ? step : -step)));
-      updateWidths();
-      saveWidths();
-    });
+    const handle = columnResizer(name, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
     th.append(handle);
     heading.append(th);
@@ -341,17 +291,4 @@ function renderRow(row: WatchEpisodeRow, store: WatchEpisodeStore): HTMLTableRow
   }
   tr.append(timeCell, ratingCell, actionCell);
   return tr;
-}
-
-/** 创建带无障碍标签的选择控件. */
-function select(label: string, options: string[][], change: (value: string) => void): HTMLSelectElement {
-  const node = element("select");
-  node.setAttribute("aria-label", label);
-  for (const [value, text] of options) {
-    const option = element("option", text);
-    option.value = value;
-    node.append(option);
-  }
-  node.addEventListener("change", () => change(node.value));
-  return node;
 }

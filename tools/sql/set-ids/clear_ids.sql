@@ -1,6 +1,5 @@
 
 -- tools/sql/set-ids/clear_ids.sql
--- 锁定并清空 PostgreSQL 动画 ID 表, 保留表结构和事务回滚能力.
+-- 原子清空 PostgreSQL 动画 ID 表并从 1 重置编号, 失败时数据和序列一起回滚.
 
-LOCK TABLE public.ids IN EXCLUSIVE MODE;
-DELETE FROM public.ids;
+TRUNCATE TABLE public.ids RESTART IDENTITY;

@@ -92,6 +92,7 @@ CREATE INDEX bangumi_episode_bgm_ani_id_idx
 ## 同步行为
 
 - `bgm` 从 `public.ids.bgm_ani_id` 读取非 NULL 且去重的动画 ID.
+  列表允许重复并按 `index` 编号, 但同一动画每次批量同步只处理一次, 详见 [ID 列表](ids-schema.md).
 - 每个动画独立事务, 先写动画再写剧集. 剧集 ID 缺失或无效时跳过该条目.
 - 重复 ID 使用 upsert 更新数据和 `update_at`; API 未返回的剧集记录保持不变.
 - 一个动画的 API 分页完整获取后才开始写入. 该动画写入失败时整笔事务回滚,

@@ -1,6 +1,6 @@
 
 // tools/bin/set-ids.rs
-// 读取单列 Bangumi ID 文本, 在单个事务中覆盖配置数据库的 ids 表.
+// 按文本顺序覆盖 ids 表并从 1 重新编号, 保留重复 Bangumi ID.
 
 use std::env;
 use std::fs;
@@ -13,7 +13,7 @@ use postgres::{Client, NoTls};
 
 /// 导入命令的输入文件参数.
 #[derive(Parser)]
-#[command(name = "set-ids", version, about = "用文本文件覆盖配置数据库的 public.ids 表")]
+#[command(name = "set-ids", version, about = "按文本顺序覆盖 public.ids 并从 1 重新编号, 保留重复 ID")]
 struct Cli {
     /// 输入文件, 每行仅包含一个正整数 bgm_ani_id.
     input: PathBuf,
@@ -41,10 +41,9 @@ fn run() -> Result<()> {
     let mut db = connect_postgres()?;
     let mut tx = db.transaction().context("开始导入事务失败")?;
 
-    // 串行化同表的写入, 防止并发导入在清空后混入另一份文件的数据.
-    // 不删除表结构, 清空或 COPY 失败时旧数据随事务一起回滚.
+    // TRUNCATE 串行化写入并重置 identity, COPY 失败时旧数据和编号一起回滚.
     tx.batch_execute(include_str!("../sql/set-ids/clear_ids.sql"))
-        .context("锁定并清空 ids 表失败")?;
+        .context("清空 ids 表并重置编号失败")?;
     let mut writer = tx.copy_in(
         include_str!("../sql/set-ids/copy_ids.sql"),
     ).context("开始批量写入 ids 表失败")?;
@@ -55,7 +54,7 @@ fn run() -> Result<()> {
     }
     let count = writer.finish().context("批量写入 ids 表失败")?;
     tx.commit().context("提交导入事务失败")?;
-    println!("已用 {} 覆盖 public.ids, 写入 {count} 行", cli.input.display());
+    println!("已用 {} 覆盖 public.ids, 按输入顺序写入 {count} 行, index 从 1 重新编号", cli.input.display());
     Ok(())
 }
 

@@ -10,11 +10,14 @@ import { pagination } from "./ui/pagination.ts";
 import { watchTable } from "./ui/watch-table.ts";
 import { element } from "./utils/dom.ts";
 import { episodePage } from "./ui/watch-episode-page.ts";
+import { idsPage } from "./ui/ids-page.ts";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error("缺少应用挂载节点.");
 if (location.pathname === "/episodes" || location.pathname === "/episodes/") {
   episodePage(root);
+} else if (location.pathname === "/ids" || location.pathname === "/ids/") {
+  idsPage(root);
 } else if (location.pathname === "/") {
 const store = new WatchStore();
 const toolbar = element("section", undefined, "toolbar panel");
