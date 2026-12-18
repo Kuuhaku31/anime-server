@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/models/ids.ts
-// 描述有序动画 ID 视图, 保持数据库和页面的字段顺序一致.
+// 描述有序动画 ID 视图, 保持数据库与 API 契约, 页面列顺序可独立调整.
 
 /** 每个 ids.index 对应一行, bigint ID 和计数保留为十进制文本. */
 export interface ViewIdsRow {
@@ -24,7 +24,7 @@ export interface ViewIdsRow {
   /** 用户维护的动画分类, 同一 Bangumi ID 共享. */ class: string | null;
 }
 
-/** 数据库视图, API 查询和表格共同采用的字段顺序. */
+/** 数据库视图和 API 查询采用的规范字段顺序, 也是表格的默认列顺序. */
 export const IDS_FIELDS = [
   "index", "bgm_ani_id", "ddp_ani_id", "mikan_rss_id",
   "bgm_ani_title", "bgm_ani_title_cn", "bgm_ani_airdate", "bgm_episode_count",

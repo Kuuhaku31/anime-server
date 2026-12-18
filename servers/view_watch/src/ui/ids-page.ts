@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-page.ts
-// 展示动画 ID 关联信息, 支持本地重排, 默认顺序保存和动画样式编辑.
+// 展示动画 ID 关联信息, 支持行列重排, 浏览器列布局和动画样式编辑.
 
 import { IDS_FIELDS, type IdsQuery } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -124,7 +124,7 @@ function idsFilters(store: IdsStore): HTMLElement {
   return filters;
 }
 
-/** 创建按 index 区分重复动画的可重排表格, 保持既有字段列顺序. */
+/** 创建可独立重排行列的表格, 列布局不改变数据库字段与记录顺序. */
 function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const section = element("section", undefined, "panel table-panel ids-table-panel");
   const scroll = element("div", undefined, "table-scroll");
@@ -138,6 +138,23 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   /** 当前正在拖动的原始 index, 不从外部拖放内容接受行标识. */
   let dragged: number | null = null;
   const fields = IDS_FIELDS;
+  const columnOrder: IdsQuery["sort"][] = [...fields];
+  const columnOrderKey = "view-watch-ids-column-order-v1";
+  const columnMessage = element("span", "", "muted resize-message");
+  columnMessage.setAttribute("aria-live", "polite");
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(columnOrderKey) ?? "null");
+    if (saved !== null) {
+      if (!Array.isArray(saved) || saved.length !== fields.length || new Set(saved).size !== fields.length
+        || !saved.every((field): field is IdsQuery["sort"] => fields.some((known) => known === field))) {
+        columnMessage.textContent = "已忽略无效的列顺序配置.";
+      } else columnOrder.splice(0, columnOrder.length, ...saved);
+    }
+  } catch { columnMessage.textContent = "无法读取列顺序设置."; }
+  /** 只接受本表头发起的列拖动, 与行拖动及外部拖放相互隔离. */
+  let draggedColumn: IdsQuery["sort"] | null = null;
+  /** 阻止拖放结束时可能产生的鼠标点击误触发表头排序. */
+  let suppressColumnClick = false;
   const defaults = fields.map((field) => field === "index" ? 85
     : field === "color" ? 85 : field === "class" ? 180
     : field.includes("title") || field.endsWith("_update_at") ? 240
@@ -161,12 +178,14 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       }
     }
   } catch { message.textContent = "无法读取列宽设置."; }
+  // 列宽与手柄始终按规范字段索引保存, 显示换序只移动对应 DOM 节点.
+  const columnElements = fields.map(() => element("col"));
+  const headerElements: HTMLTableCellElement[] = [];
   const handles: HTMLElement[] = [];
   /** 同步可访问手柄状态, 列宽及横向滚动范围. */
   const updateWidths = (): void => {
     widths.forEach((width, index) => {
-      const column = columns.children[index] as HTMLTableColElement;
-      column.style.width = `${width}px`;
+      columnElements[index].style.width = `${width}px`;
       handles[index].setAttribute("aria-valuenow", String(Math.round(width)));
     });
     table.style.width = `${widths.reduce((total, width) => total + width, 0)}px`;
@@ -176,25 +195,98 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     try { localStorage.setItem(storageKey, JSON.stringify(widths)); message.textContent = ""; }
     catch { message.textContent = "无法保存列宽, 设置仅在本次页面有效."; }
   };
+  /** 按浏览器偏好同步表头与列宽节点, 不改动规范字段索引. */
+  const updateColumnOrder = (): void => {
+    for (const field of columnOrder) {
+      const index = fields.indexOf(field);
+      columns.append(columnElements[index]);
+      heading.append(headerElements[index]);
+    }
+  };
+  /** 清除列插入标记, 不影响表体中的行拖放提示. */
+  const clearColumnTargets = (): void => {
+    heading.querySelectorAll(".ids-column-before, .ids-column-after").forEach((cell) =>
+      cell.classList.remove("ids-column-before", "ids-column-after"));
+  };
+  heading.addEventListener("pointerdown", () => { suppressColumnClick = false; }, true);
+  heading.addEventListener("click", (event) => {
+    if (!suppressColumnClick || event.detail === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   fields.forEach((field, index) => {
-    columns.append(element("col"));
     const cell = sortableHeader(field, field, store, {
       disabled: () => store.loading || store.writing,
       customOrder: () => store.manualOrder,
     });
     cell.scope = "col";
-    cell.title = field;
+    cell.dataset.field = field;
+    cell.title = `${field}: 拖动调整列顺序, 点击排序`;
+    cell.addEventListener("pointerdown", (event) => {
+      cell.draggable = !store.loading && !store.writing && !(event.target instanceof Element
+        && event.target.closest(".column-resizer"));
+    });
+    cell.addEventListener("dragstart", (event) => {
+      if (event.target !== cell || !cell.draggable || store.loading || store.writing) {
+        event.preventDefault();
+        return;
+      }
+      draggedColumn = field;
+      suppressColumnClick = true;
+      cell.classList.add("ids-column-dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", field);
+      }
+    });
+    cell.addEventListener("dragover", (event) => {
+      if (draggedColumn === null || store.loading || store.writing) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      clearColumnTargets();
+      if (draggedColumn === field) return;
+      const bounds = cell.getBoundingClientRect();
+      cell.classList.add(event.clientX >= bounds.left + bounds.width / 2 ? "ids-column-after" : "ids-column-before");
+    });
+    cell.addEventListener("dragleave", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !cell.contains(event.relatedTarget)) {
+        cell.classList.remove("ids-column-before", "ids-column-after");
+      }
+    });
+    cell.addEventListener("drop", (event) => {
+      if (draggedColumn === null) return;
+      event.preventDefault();
+      const source = draggedColumn;
+      draggedColumn = null;
+      clearColumnTargets();
+      headerElements.forEach((header) => header.classList.remove("ids-column-dragging"));
+      if (source === field || store.loading || store.writing) return;
+      const bounds = cell.getBoundingClientRect();
+      const after = event.clientX >= bounds.left + bounds.width / 2;
+      columnOrder.splice(columnOrder.indexOf(source), 1);
+      columnOrder.splice(columnOrder.indexOf(field) + (after ? 1 : 0), 0, source);
+      updateColumnOrder();
+      render();
+      try { localStorage.setItem(columnOrderKey, JSON.stringify(columnOrder)); columnMessage.textContent = ""; }
+      catch { columnMessage.textContent = "无法保存列顺序, 设置仅在本次页面有效."; }
+    });
+    cell.addEventListener("dragend", () => {
+      draggedColumn = null;
+      cell.classList.remove("ids-column-dragging");
+      clearColumnTargets();
+    });
     const handle = columnResizer(field, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
     cell.append(handle);
-    heading.append(cell);
+    headerElements.push(cell);
   });
+  updateColumnOrder();
   updateWidths();
   head.append(heading);
   table.append(columns, head, body);
   scroll.append(table);
   section.append(scroll, colorDialog.element);
-  controls.append(message);
+  controls.append(message, columnMessage);
   /** 移除拖放目标提示, 避免移动鼠标后遗留多条插入标记. */
   const clearDropTargets = (): void => {
     body.querySelectorAll(".ids-drop-before, .ids-drop-after").forEach((row) =>
@@ -208,6 +300,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         start: active.selectionStart, end: active.selectionEnd } : null;
     body.replaceChildren();
     table.setAttribute("aria-busy", String(store.loading));
+    headerElements.forEach((cell) => { cell.draggable = !store.loading && !store.writing; });
     for (const row of store.page.items) {
       const tr = element("tr");
       tr.dataset.index = String(row.index);
@@ -265,17 +358,19 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         tr.classList.remove("ids-dragging");
         clearDropTargets();
       });
-      for (const field of IDS_FIELDS) {
-        if (field === "color" || field === "class") continue;
-        const value = row[field];
-        const text = value === null ? "-" : String(value);
-        const cell = element("td");
-        const span = element("span", text, "truncate");
-        span.title = text;
-        cell.append(span);
+      const [colorCell, classCell] = idsStyleCells(row, store, colorDialog.open);
+      for (const field of columnOrder) {
+        const cell = field === "color" ? colorCell : field === "class" ? classCell : element("td");
+        cell.dataset.field = field;
+        if (field !== "color" && field !== "class") {
+          const value = row[field];
+          const text = value === null ? "-" : String(value);
+          const span = element("span", text, "truncate");
+          span.title = text;
+          cell.append(span);
+        }
         tr.append(cell);
       }
-      tr.append(...idsStyleCells(row, store, colorDialog.open));
       body.append(tr);
     }
     if (!store.page.items.length) {

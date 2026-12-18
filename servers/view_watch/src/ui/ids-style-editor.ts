@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-style-editor.ts
-// 常驻显示颜色色块与分类输入框, 双击编辑并共享同动画的字段状态.
+// 常驻显示颜色色块与分类输入框, 单击编辑并共享同动画的字段状态.
 
 import type { ViewIdsRow } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -24,10 +24,10 @@ export function idsStyleCells(
   swatch.setAttribute("aria-haspopup", "dialog");
   swatch.setAttribute("aria-keyshortcuts", "Enter Space F2");
   swatch.title = row.bgm_ani_update_at === null ? "请先同步 Bangumi 元数据"
-    : `双击编辑颜色: ${colorHex(row.color) || "未指定颜色"}`;
+    : `单击编辑颜色: ${colorHex(row.color) || "未指定颜色"}`;
   if (row.color !== null) swatch.style.setProperty("--ids-swatch-color", colorHex(row.color));
   swatch.addEventListener("pointerdown", preserveClassFocus);
-  swatch.addEventListener("dblclick", () => { void openColor(row); });
+  swatch.addEventListener("click", () => { void openColor(row); });
   swatch.addEventListener("keydown", (event) => {
     if (event.isComposing || !["Enter", " ", "F2"].includes(event.key)) return;
     event.preventDefault();
@@ -49,11 +49,12 @@ export function idsStyleCells(
   classInput.setAttribute("aria-keyshortcuts", "Enter F2 Escape");
   classInput.setAttribute("aria-invalid", String(draft?.field === "class" && !!draft.error));
   classInput.title = row.bgm_ani_update_at === null ? "请先同步 Bangumi 元数据"
-    : "双击编辑分类, Enter 或移开焦点保存, Escape 取消";
+    : "单击编辑分类, Enter 或移开焦点保存, Escape 取消";
   classInput.className = "ids-class-input";
 
-  /** 双击或键盘激活后, 将焦点放回同一条记录的分类输入框. */
+  /** 单击或键盘激活后聚焦分类输入框, 已在编辑时保留原有光标和选择. */
   const editClass = async (): Promise<void> => {
+    if (!classInput.readOnly && document.activeElement === classInput) return;
     const body = classInput.closest("tbody");
     if (!await finishIdsClassEditing(store, row.bgm_ani_id)) return;
     if (!store.editStyle(row, "class")) return;
@@ -62,7 +63,7 @@ export function idsStyleCells(
     input?.select();
   };
   classInput.addEventListener("pointerdown", preserveClassFocus);
-  classInput.addEventListener("dblclick", () => { void editClass(); });
+  classInput.addEventListener("click", () => { void editClass(); });
   classInput.addEventListener("input", () => {
     store.changeStyle(row.bgm_ani_id, "class", classInput.value);
     for (const input of document.querySelectorAll<HTMLInputElement>(`input[data-style-id="${row.bgm_ani_id}"][data-style-field="class"]`)) {
@@ -122,7 +123,7 @@ export async function finishIdsClassEditing(store: IdsStore, nextClassId?: numbe
   return saved;
 }
 
-/** 双击的第一次按下不触发分类失焦重绘, 由后续编辑入口先保存再切换. */
+/** 按下其他字段时暂不触发分类失焦重绘, 由单击入口先保存再切换. */
 function preserveClassFocus(event: PointerEvent): void {
   const active = document.activeElement;
   if (event.button !== 0 || !(active instanceof HTMLInputElement)

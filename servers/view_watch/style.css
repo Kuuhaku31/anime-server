@@ -137,6 +137,11 @@ a { color: var(--accent); }
 .ids-table-panel .ids-dragging { opacity: .45; }
 .ids-table-panel .ids-drop-before td { box-shadow: inset 0 3px var(--accent); }
 .ids-table-panel .ids-drop-after td { box-shadow: inset 0 -3px var(--accent); }
+/* 列拖动使用左右插入标记, 不覆盖行拖动和列宽手柄的交互. */
+.ids-table-panel th[draggable="true"], .ids-table-panel th[draggable="true"] .column-sort { cursor: grab; }
+.ids-table-panel .ids-column-dragging { opacity: .45; }
+.ids-table-panel .ids-column-before { box-shadow: inset 3px 0 var(--accent); }
+.ids-table-panel .ids-column-after { box-shadow: inset -3px 0 var(--accent); }
 .episode-table-panel input, .episode-table-panel select, .episode-table-panel button { padding-top: 1px; padding-bottom: 1px; line-height: 1.25; }
 .episode-watched { background: #10251e; }
 .episode-unwatched { background: #251b28; }
