@@ -1,11 +1,12 @@
 
 // servers/view_watch/src/api/ids-client.ts
-// 查询完整动画 ID 视图并通过受限接口保存顺序, 保护 bigint 精度.
+// 查询完整动画 ID 视图并通过受限接口保存顺序和样式, 保护 bigint 精度.
 
-import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type ViewIdsRow } from "../models/ids.ts";
+import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type IdsStyle, type ViewIdsRow } from "../models/ids.ts";
+import { isRgbColor } from "../utils/color.ts";
 import { responseError } from "./postgrest-client.ts";
 
-/** 查询动画 ID 视图, 仅允许通过完整快照保存默认顺序. */
+/** 查询动画 ID 视图, 通过受限接口保存默认顺序和动画样式. */
 export class IdsClient {
   /** 分批读取完整结果, 防止服务端行数上限导致重排遗漏记录. */
   async listAll(query: IdsQuery, signal: AbortSignal): Promise<IdsPage> {
@@ -41,6 +42,27 @@ export class IdsClient {
     if (!response.ok) throw await responseError(response);
     const count: unknown = await response.json();
     if (count !== rows.length) throw new Error("顺序保存结果与提交行数不一致, 请刷新核对.");
+  }
+
+  /** 提交旧样式快照与新值, 验证返回的动画身份和字段类型. */
+  async saveStyle(original: IdsStyle, color: number | null, classification: string | null): Promise<IdsStyle> {
+    const response = await fetch("/rest/rpc/save_bangumi_anime_style", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        target_bgm_ani_id: original.bgm_ani_id,
+        expected_color: original.color,
+        expected_class: original.class,
+        new_color: color,
+        new_class: classification,
+      }),
+    });
+    if (!response.ok) throw await responseError(response);
+    const style: unknown = await response.json();
+    if (!isIdsStyle(style) || style.bgm_ani_id !== original.bgm_ani_id) {
+      throw new Error("动画样式保存结果无效, 请刷新核对.");
+    }
+    return style;
   }
 
   /** 按实际接收数量推进读取范围, 保留数据库端的搜索和稳定排序. */
@@ -94,10 +116,21 @@ function isIdsRow(value: unknown): value is ViewIdsRow {
       if (field === "mikan_rss_id" && cell === null) continue;
       if (typeof cell !== "number" || !Number.isInteger(cell)
         || cell < (field === "mikan_rss_id" ? 0 : 1) || cell > 2147483647) return false;
+    } else if (field === "color") {
+      if (!isRgbColor(cell)) return false;
     } else if (IDS_BIGINT_FIELDS.has(field)) {
       if (field === "ddp_ani_id" && cell === null) continue;
       if (typeof cell !== "string" || !/^(0|[1-9]\d*)$/.test(cell) || BigInt(cell) > 9223372036854775807n) return false;
     } else if (cell !== null && typeof cell !== "string") return false;
   }
   return true;
+}
+
+/** 校验受限样式接口返回值, 拒绝缺少字段或越界颜色. */
+function isIdsStyle(value: unknown): value is IdsStyle {
+  return value !== null && typeof value === "object" && "bgm_ani_id" in value
+    && typeof value.bgm_ani_id === "number" && Number.isInteger(value.bgm_ani_id)
+    && value.bgm_ani_id >= 0 && value.bgm_ani_id <= 2147483647
+    && "color" in value && isRgbColor(value.color)
+    && "class" in value && (value.class === null || typeof value.class === "string");
 }

@@ -2,8 +2,8 @@
 # 动画 ID 列表与关联视图
 
 `public.ids` 是按默认顺序保存的 Bangumi 动画列表. `public.view_ids` 为每个列表记录
-提供一行关联信息, 供 `/ids` 页面和批量同步工具使用. 页面只允许修改整体顺序,
-关联字段保持只读.
+提供一行关联信息, 供 `/ids` 页面和批量同步工具使用. 页面可保存整体顺序,
+并编辑动画的颜色与分类; 其他关联字段保持只读.
 
 ## public.ids
 
@@ -48,9 +48,30 @@ cargo run --locked --bin set-ids -- ids.txt
 安装脚本撤销 PUBLIC 的默认 EXECUTE, 随后由授权脚本仅授予网页角色.
 不要添加依赖旧 `index` 长期稳定的外键或外部引用; 未知依赖不会被级联删除.
 
+## 保存动画样式
+
+[`bangumi-anime-style.sql`](../../servers/view_watch/database/bangumi-anime-style.sql) 安装
+`public.save_bangumi_anime_style(target_bgm_ani_id integer, expected_color integer,
+expected_class text, new_color integer, new_class text) RETURNS jsonb`.
+
+`expected_color` 和 `expected_class` 是开始编辑时的完整旧值, 必须包含 NULL.
+函数锁定指定的已有 `bangumi_anime` 行, 使用 NULL 安全比较核对旧值,
+再只更新 `color` 和 `class`. 不创建缺失的动画, 不改写 `update_at`,
+不修改 `ids` 或默认排列. 结果为包含 `bgm_ani_id`, `color`, `class` 的 JSON 对象.
+
+颜色必须为 NULL 或 `0..16777215` 的 RGB 整数. 分类去除首尾空白,
+空字符串转为 NULL. 非法颜色或 ID 返回 HTTP 400, 缺少动画元数据返回 HTTP 404,
+旧值过期返回 HTTP 409. 失败时不部分保存字段.
+两个字段按动画共享, 与 `ids.index` 无关, 重复行不会产生多份样式.
+
+网页只获得该函数的 EXECUTE, 不获得 `bangumi_anime` 的直接 UPDATE.
+函数使用固定的 `search_path` 和 `SECURITY DEFINER`, 安装时撤销 PUBLIC 的执行权限.
+Nginx 只开放 `/rest/rpc/save_bangumi_anime_style` 的 POST, 不开放动画表端点.
+
 ## public.view_ids
 
-下表顺序同时用于视图 SQL, PostgREST `select` 和前端表格, 不按来源重新分组排序.
+下表 18 个字段的顺序同时用于视图 SQL, PostgREST `select` 和前端表格,
+不按来源重新分组排序. 前端在末尾另有不属于视图字段的操作列.
 
 | 字段 | PostgreSQL 类型 | 说明 |
 | --- | --- | --- |
@@ -70,10 +91,15 @@ cargo run --locked --bin set-ids -- ids.txt
 | `mikan_rss_update_at` | `timestamptz` | 代表 Mikan RSS 最近同步时间 |
 | `ddp_anime_count` | `bigint` | 全部 Dandanplay 动画关联数 |
 | `mikan_rss_count` | `bigint` | 全部 Mikan RSS 关联数 |
+| `color` | `integer` | 动画的可空 24 位 RGB 行背景色 |
+| `class` | `text` | 动画的可空用户分类 |
 
 关联字段缺失时返回 SQL NULL, 四个计数字段始终非空且缺失时返回 0. 计数来自本地
 数据库记录, 不是外部 API 声明的集数. 各来源独立聚合, 不会因多个订阅与动画的
 交叉连接而重复计数. 同一动画在 `ids` 出现多次时, 每个 `index` 保留独立一行.
+这类重复行的 `color` 和 `class` 始终来自同一条 `bangumi_anime`.
+没有动画元数据时这两个字段为 NULL, 页面禁止编辑并提示先同步元数据;
+`bgm_ani_update_at` 的 NULL 可区分缺少动画与已有动画尚未设置样式.
 
 代表记录始终取最小 ID, 不根据更新时间或标题是否为空改选其他记录.
 视图不保证自然行顺序, 调用方应显式使用 `ORDER BY index`.
@@ -96,10 +122,13 @@ cargo run --locked --bin set-ids -- ids.txt
 它不使用 `CASCADE`; 未知依赖会导致事务失败, 不会被自动删除. 执行账号需要拥有
 相关表和视图. 不要把此一次性脚本加入服务启动流程或重复运行.
 
-迁移后先安装 `ids-order.sql`, 再运行 [`grants.sql`](../../servers/view_watch/database/grants.sql).
-已有新结构时只需备份, 安装顺序函数并更新授权, 不要重复运行一次性 `ids.sql`.
-`watch_user` 获得 `view_ids` 的 SELECT 和顺序函数的 EXECUTE,
-不获得 `ids` 的直接查询或写入权限.
-Nginx 仅代理 `/rest/view_ids` 的 GET/HEAD 和 `/rest/rpc/save_ids_order` 的 POST,
-不暴露 `/rest/ids` 或其他 RPC.
+有序 IDs 迁移完成后安装 `ids-order.sql`, 并在首次扩展样式时安装
+`bangumi-anime-style.sql`, 最后运行 [`grants.sql`](../../servers/view_watch/database/grants.sql).
+样式迁移只接受原 10 列动画表和 16 列视图, 在末尾追加字段,
+保留视图对象, 前 16 列的类型和原有授权. 再次运行或遇到自定义结构会拒绝执行.
+已有 identity 结构时不要重复运行一次性 `ids.sql`; 已有样式字段时也不要重复运行样式迁移.
+`watch_user` 获得 `view_ids` 的 SELECT 和两个受限函数的 EXECUTE,
+不获得 `ids` 的直接查询或写入权限, 也不获得动画表直接 UPDATE.
+Nginx 仅代理 `/rest/view_ids` 的 GET/HEAD, `/rest/rpc/save_ids_order` 和
+`/rest/rpc/save_bangumi_anime_style` 的 POST, 不开放表写入或任意 RPC.
 迁移及授权提交后通知 PostgREST 重新加载 schema.

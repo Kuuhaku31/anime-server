@@ -1,11 +1,13 @@
 
 // servers/view_watch/src/ui/ids-page.ts
-// 展示动画 ID 关联信息, 支持拖动重排并保存完整默认顺序.
+// 展示动画 ID 关联信息, 支持本地重排, 默认顺序保存和动画样式编辑.
 
 import { IDS_FIELDS, type IdsQuery } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
+import { colorHex } from "../utils/color.ts";
 import { button, element, select } from "../utils/dom.ts";
 import { columnResizer } from "./column-resizer.ts";
+import { idsStyleCells } from "./ids-style-editor.ts";
 import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
 import { bindSortControls, sortableHeader } from "./table-sorting.ts";
@@ -42,12 +44,12 @@ export function idsPage(root: HTMLElement): void {
   main.append(error, content);
   root.append(header, main);
   store.addEventListener("change", () => {
-    status.textContent = store.saving ? "保存中" : store.error ? "连接异常" : store.loading ? "刷新中" : store.initialized ? "已连接" : "连接中";
+    status.textContent = store.writing ? "保存中" : store.error ? "连接异常" : store.loading ? "刷新中" : store.initialized ? "已连接" : "连接中";
     updated.textContent = `最近刷新 ${store.updatedAt?.toLocaleTimeString() ?? "-"}`;
     error.textContent = store.error ?? "";
     error.hidden = !store.error;
     summary.textContent = `筛选结果 ${store.page.total} 行 | 同类关联展示最小 ID, 计数包含全部关联`;
-    refresh.disabled = store.loading || store.saving;
+    refresh.disabled = store.loading || store.writing;
     saveOrder.disabled = !store.canSaveOrder;
     saveOrder.textContent = store.saving ? "保存中..." : "保存此顺序为默认";
     orderMessage.textContent = store.message ?? (store.query.search.trim()
@@ -56,7 +58,7 @@ export function idsPage(root: HTMLElement): void {
         : "拖动行或按 Alt+上/下方向键调整顺序, 点击表头排序, 保存后 index 将重新编号.");
   });
   window.addEventListener("beforeunload", (event) => {
-    if (store.saving) {
+    if (store.writing || store.hasStyleChanges) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -81,10 +83,13 @@ function idsFilters(store: IdsStore): HTMLElement {
   } catch { message.textContent = "无法读取搜索设置."; }
   let timer = 0;
   search.addEventListener("input", () => {
-    try { localStorage.setItem(searchKey, search.value); message.textContent = ""; }
-    catch { message.textContent = "无法保存搜索内容, 设置仅在本次页面有效."; }
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => store.setQuery({ search: search.value, page: 0 }), 300);
+    timer = window.setTimeout(() => {
+      store.setQuery({ search: search.value, page: 0 });
+      search.value = store.query.search;
+      try { localStorage.setItem(searchKey, store.query.search); message.textContent = ""; }
+      catch { message.textContent = "无法保存搜索内容, 设置仅在本次页面有效."; }
+    }, 300);
   });
   filters.append(search);
   const sort = select("排序字段", IDS_FIELDS.map((field) => [field, field]),
@@ -107,10 +112,10 @@ function idsFilters(store: IdsStore): HTMLElement {
   pageSize.value = String(store.query.pageSize);
   filters.append(pageSize, message);
   store.addEventListener("change", () => {
-    search.disabled = store.saving;
-    sort.disabled = direction.disabled = store.loading || store.saving;
-    pageSize.disabled = store.loading || store.saving;
-    if (store.saving) {
+    search.disabled = store.writing;
+    sort.disabled = direction.disabled = store.loading || store.writing;
+    pageSize.disabled = store.loading || store.writing;
+    if (store.writing) {
       window.clearTimeout(timer);
       search.value = store.query.search;
     }
@@ -130,20 +135,23 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const body = element("tbody");
   /** 当前正在拖动的原始 index, 不从外部拖放内容接受行标识. */
   let dragged: number | null = null;
-  const defaults = IDS_FIELDS.map((field) => field === "index" ? 85
+  const fields = [...IDS_FIELDS, "操作"] as const;
+  const defaults = fields.map((field) => field === "index" ? 85
+    : field === "color" || field === "class" || field === "操作" ? 180
     : field.includes("title") || field.endsWith("_update_at") ? 240
       : field.endsWith("_count") ? 180 : 150);
   const widths: number[] = [...defaults];
-  const storageKey = "view-watch-ids-column-widths-v1";
+  const storageKey = "view-watch-ids-column-widths-v2";
   const message = element("span", "", "muted resize-message");
   message.setAttribute("aria-live", "polite");
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    const current = localStorage.getItem(storageKey);
+    const saved: unknown = JSON.parse(current ?? localStorage.getItem("view-watch-ids-column-widths-v1") ?? "null");
     if (saved !== null) {
-      if (!Array.isArray(saved) || saved.length !== widths.length || !saved.every((width) =>
+      if (!Array.isArray(saved) || (saved.length !== widths.length && (current !== null || saved.length !== 16)) || !saved.every((width) =>
         typeof width === "number" && Number.isFinite(width) && width >= 50 && width <= 4000)) {
         message.textContent = "已忽略无效的列宽配置.";
-      } else widths.splice(0, widths.length, ...saved);
+      } else widths.splice(0, saved.length, ...saved);
     }
   } catch { message.textContent = "无法读取列宽设置."; }
   const handles: HTMLElement[] = [];
@@ -161,12 +169,13 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     try { localStorage.setItem(storageKey, JSON.stringify(widths)); message.textContent = ""; }
     catch { message.textContent = "无法保存列宽, 设置仅在本次页面有效."; }
   };
-  IDS_FIELDS.forEach((field, index) => {
+  fields.forEach((field, index) => {
     columns.append(element("col"));
-    const cell = sortableHeader(field, field, store, {
-      disabled: () => store.loading || store.saving,
+    const cell = field === "操作" ? element("th", field) : sortableHeader(field, field, store, {
+      disabled: () => store.loading || store.writing,
       customOrder: () => store.manualOrder,
     });
+    cell.scope = "col";
     cell.title = field;
     const handle = columnResizer(field, widths, index, defaults[index], updateWidths, saveWidths);
     handles.push(handle);
@@ -186,16 +195,26 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   };
   /** 显示浏览器列表当前页的顺序, 拖动不直接修改数据库. */
   const render = (): void => {
+    const active = document.activeElement;
+    const focused = active instanceof HTMLInputElement && body.contains(active)
+      ? { index: active.closest("tr")?.dataset.index, field: active.dataset.styleField,
+        start: active.selectionStart, end: active.selectionEnd } : null;
     body.replaceChildren();
     table.setAttribute("aria-busy", String(store.loading));
     for (const row of store.page.items) {
       const tr = element("tr");
       tr.dataset.index = String(row.index);
+      if (row.color !== null) tr.style.setProperty("--ids-row-background", colorHex(row.color));
       tr.draggable = store.canReorder;
       tr.tabIndex = store.canReorder ? 0 : -1;
       tr.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+      // 输入框中的选择和拖动不应触发行重排, 从其他单元格仍可拖动整行.
+      tr.addEventListener("pointerdown", (event) => {
+        tr.draggable = store.canReorder && !(event.target instanceof Element
+          && event.target.closest("input, button, select, textarea, a"));
+      });
       tr.addEventListener("keydown", (event) => {
-        if (!store.canReorder || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        if (event.target !== tr || !store.canReorder || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
         event.preventDefault();
         if (store.moveBy(row.index, event.key === "ArrowUp" ? -1 : 1)) {
           // 移动会重建表格, 将键盘焦点恢复到同一记录的新行.
@@ -203,7 +222,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         }
       });
       tr.addEventListener("dragstart", (event) => {
-        if (!store.canReorder) { event.preventDefault(); return; }
+        if (event.target !== tr || !tr.draggable || !store.canReorder) { event.preventDefault(); return; }
         dragged = row.index;
         tr.classList.add("ids-dragging");
         if (event.dataTransfer) {
@@ -240,6 +259,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         clearDropTargets();
       });
       for (const field of IDS_FIELDS) {
+        if (field === "color" || field === "class") continue;
         const value = row[field];
         const text = value === null ? "-" : String(value);
         const cell = element("td");
@@ -248,15 +268,25 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         cell.append(span);
         tr.append(cell);
       }
+      tr.append(...idsStyleCells(row, store));
       body.append(tr);
     }
     if (!store.page.items.length) {
       const row = element("tr");
       const cell = element("td", store.error ? "加载失败, 请查看错误提示并重试."
         : store.loading && !store.initialized ? "正在加载..." : "没有符合条件的记录.", "empty");
-      cell.colSpan = IDS_FIELDS.length;
+      cell.colSpan = fields.length;
       row.append(cell);
       body.append(row);
+    }
+    if (focused?.index && focused.field) {
+      const input = body.querySelector<HTMLInputElement>(`tr[data-index="${focused.index}"] input[data-style-field="${focused.field}"]`);
+      if (input && !input.disabled) {
+        input.focus({ preventScroll: true });
+        if (input.type === "text" && focused.start !== null && focused.end !== null) {
+          input.setSelectionRange(focused.start, focused.end);
+        }
+      }
     }
   };
   store.addEventListener("change", render);

@@ -1,9 +1,10 @@
 
 // servers/view_watch/src/state/ids-store.ts
-// 管理浏览器中的完整动画 ID 列表, 本地排序, 分页和默认顺序保存.
+// 管理完整动画 ID 列表, 本地排列和按动画共享的颜色与分类编辑.
 
 import { IdsClient } from "../api/ids-client.ts";
-import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type ViewIdsRow } from "../models/ids.ts";
+import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type IdsStyleDraft, type ViewIdsRow } from "../models/ids.ts";
+import { colorHex, parseColor } from "../utils/color.ts";
 
 /** 保存动画 ID 页面的独立查询和加载状态. */
 export class IdsStore extends EventTarget {
@@ -25,10 +26,22 @@ export class IdsStore extends EventTarget {
   manualOrder = false;
   /** 顺序操作的可见反馈. */
   message: string | null = null;
+  /** 按 Bangumi ID 共享的字段草稿, 与列表排列状态相互独立. */
+  readonly styleDrafts = new Map<number, IdsStyleDraft>();
+
+  /** 是否正在提交顺序或动画样式, 防止请求期间发生互相覆盖. */
+  get writing(): boolean {
+    return this.saving || [...this.styleDrafts.values()].some((draft) => draft.saving);
+  }
+
+  /** 是否有实际修改的样式字段, 仅这些编辑需要离开或重新读取确认. */
+  get hasStyleChanges(): boolean {
+    return [...this.styleDrafts.values()].some((draft) => draft.dirty);
+  }
 
   /** 仅完整且未筛选的最新快照允许修改顺序. */
   get canReorder(): boolean {
-    return this.current && !this.loading && !this.saving && !this.query.search.trim();
+    return this.current && !this.loading && !this.writing && !this.query.search.trim();
   }
 
   /** 非空完整列表可以把当前显示顺序保存为默认值. */
@@ -42,8 +55,8 @@ export class IdsStore extends EventTarget {
     const searchChanged = query.search !== this.query.search;
     const sortChanged = query.sort !== this.query.sort || query.direction !== this.query.direction
       || (this.manualOrder && (change.sort !== undefined || change.direction !== undefined));
-    if (this.saving) {
-      this.error = "正在保存默认顺序, 请等待请求完成.";
+    if (this.writing) {
+      this.error = "正在保存, 请等待请求完成.";
       this.notify();
       return;
     }
@@ -75,6 +88,7 @@ export class IdsStore extends EventTarget {
       this.showPage();
       this.notify();
     } else {
+      if (!this.confirmStyleReload()) return;
       this.query = query;
       this.message = null;
       void this.load();
@@ -83,11 +97,12 @@ export class IdsStore extends EventTarget {
 
   /** 重新读取服务器列表, 保存请求执行期间禁止刷新. */
   async refresh(): Promise<boolean> {
-    if (this.saving) {
-      this.error = "正在保存默认顺序, 请等待请求完成.";
+    if (this.writing) {
+      this.error = "正在保存, 请等待请求完成.";
       this.notify();
       return false;
     }
+    if (!this.confirmStyleReload()) return false;
     this.message = null;
     return this.load();
   }
@@ -148,13 +163,99 @@ export class IdsStore extends EventTarget {
       await this.client.saveOrder(this.rows);
       this.manualOrder = false;
       this.query = { ...this.query, sort: "index", direction: "asc", page: 0 };
-      const refreshed = await this.load();
+      const refreshed = await this.load(false);
       this.message = refreshed ? "已保存为默认顺序, index 已从 1 重新编号."
         : "默认顺序已保存, 但列表刷新失败, 请重试刷新.";
     } catch (error) {
       this.error = `顺序保存失败或结果未确认: ${error instanceof Error ? error.message : String(error)}. 可重试, 或点击刷新重新加载列表.`;
     } finally {
       this.saving = false;
+      this.loading = false;
+      this.notify();
+    }
+  }
+
+  /** 开始编辑已有元数据的样式, 重复 Bangumi ID 共用同一份旧值快照. */
+  editStyle(row: ViewIdsRow): void {
+    if (!this.current || this.loading || this.writing || row.bgm_ani_update_at === null) {
+      this.error = row.bgm_ani_update_at === null
+        ? "动画元数据不存在, 请先同步 Bangumi 信息."
+        : "请等待当前请求完成后再编辑.";
+      this.notify();
+      return;
+    }
+    if (!this.styleDrafts.has(row.bgm_ani_id)) {
+      this.styleDrafts.set(row.bgm_ani_id, {
+        original: { bgm_ani_id: row.bgm_ani_id, color: row.color, class: row.class },
+        color: colorHex(row.color), class: row.class ?? "", dirty: false, saving: false, error: null,
+      });
+    }
+    this.notify();
+  }
+
+  /** 更新共享字段输入而不重绘, 避免中断光标或原生颜色选择器. */
+  changeStyle(id: number, field: "color" | "class", value: string): void {
+    const draft = this.styleDrafts.get(id);
+    if (!draft || this.loading || this.writing) {
+      this.error = "当前无法编辑动画样式, 请等待请求完成后重试.";
+      this.notify();
+      return;
+    }
+    draft[field] = value;
+    draft.dirty = draft.color.trim().toLowerCase() !== colorHex(draft.original.color)
+      || draft.class.trim() !== (draft.original.class ?? "");
+    draft.error = null;
+  }
+
+  /** 关闭指定动画的字段编辑, 不改变列表排列或其他动画的草稿. */
+  cancelStyle(id: number): void {
+    if (this.writing) {
+      this.error = "正在保存, 请等待请求完成.";
+      this.notify();
+      return;
+    }
+    this.styleDrafts.delete(id);
+    this.notify();
+  }
+
+  /** 保存动画样式并原地同步所有重复行, 不重新查询或移动当前列表. */
+  async saveStyle(id: number): Promise<void> {
+    const draft = this.styleDrafts.get(id);
+    if (!draft || !this.current || this.loading || this.writing) {
+      this.error = "当前无法保存动画样式, 请等待请求完成或重新打开编辑.";
+      this.notify();
+      return;
+    }
+    let color: number | null;
+    try {
+      color = parseColor(draft.color);
+    } catch (error) {
+      draft.error = error instanceof Error ? error.message : String(error);
+      this.notify();
+      return;
+    }
+    draft.saving = true;
+    draft.error = null;
+    this.loading = true;
+    this.message = null;
+    this.notify();
+    try {
+      const style = await this.client.saveStyle(draft.original, color, draft.class.trim() || null);
+      for (const row of this.rows) {
+        if (row.bgm_ani_id !== id) continue;
+        if ((this.query.sort === "color" && row.color !== style.color)
+          || (this.query.sort === "class" && row.class !== style.class)) this.manualOrder = true;
+        row.color = style.color;
+        row.class = style.class;
+      }
+      this.styleDrafts.delete(id);
+      this.showPage();
+      this.error = null;
+      this.message = `动画 ${id} 的颜色和分类已保存.`;
+    } catch (error) {
+      draft.error = `样式保存失败或结果未确认: ${error instanceof Error ? error.message : String(error)}. 输入已保留, 可刷新核对.`;
+    } finally {
+      draft.saving = false;
       this.loading = false;
       this.notify();
     }
@@ -172,7 +273,7 @@ export class IdsStore extends EventTarget {
   private request = 0;
 
   /** 读取完整快照, 丢弃过期响应并明确报告不完整结果. */
-  private async load(): Promise<boolean> {
+  private async load(resetStyles = true): Promise<boolean> {
     this.controller?.abort();
     const controller = new AbortController();
     this.controller = controller;
@@ -184,6 +285,7 @@ export class IdsStore extends EventTarget {
       const page = await this.client.listAll({ ...this.query }, controller.signal);
       if (request !== this.request) return false;
       this.rows = sortRows(page.items, this.query);
+      if (resetStyles) this.styleDrafts.clear();
       this.showPage();
       this.manualOrder = false;
       this.current = true;
@@ -201,6 +303,13 @@ export class IdsStore extends EventTarget {
         this.notify();
       }
     }
+  }
+
+  /** 只确认真正的字段编辑, 普通拖动或表头排序不触发草稿限制. */
+  private confirmStyleReload(): boolean {
+    if (!this.hasStyleChanges || window.confirm("颜色或分类有未保存的编辑. 重新读取将放弃这些字段修改, 是否继续?")) return true;
+    this.notify();
+    return false;
   }
 
   /** 从当前完整列表截取一页, 并修正超出结果范围的页码. */

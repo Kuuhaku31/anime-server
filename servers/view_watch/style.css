@@ -112,6 +112,17 @@ a { color: var(--accent); }
 .ids-table-panel th, .ids-table-panel td { padding-top: 2px; padding-bottom: 2px; line-height: 18px; vertical-align: middle; }
 /* 单行块级内容去掉基线留白, 使所有表项保持相同的紧凑行高. */
 .ids-table-panel .truncate { display: block; }
+/* 动画样式只覆盖整行背景, 不修改正文或控件的文字颜色. */
+.ids-table-panel tbody tr { background: var(--ids-row-background, transparent); }
+.ids-color-editor, .ids-style-buttons { display: flex; align-items: center; gap: 4px; }
+.ids-table-panel td input, .ids-table-panel td button { height: 18px; padding: 0 4px; line-height: 16px; border-radius: 3px; }
+/* 字段值直接作为编辑入口, 不增加按钮外观或改变紧凑行高. */
+.ids-table-panel .ids-style-value { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; line-height: 18px; }
+.ids-table-panel .ids-style-value:focus-visible { outline-offset: -2px; }
+.ids-color-editor input[type="color"] { width: 28px; flex: 0 0 28px; padding: 0; }
+.ids-color-editor input[type="text"] { width: 95px; min-width: 0; }
+.ids-class-input { width: 100%; min-width: 0; }
+.ids-style-actions .ids-style-error:not([hidden]) { display: block; margin-top: 2px; background: var(--panel); }
 .ids-table-panel tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* 重排仅显示本地草稿, 插入提示与列宽手柄保持独立. */
 .ids-order-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

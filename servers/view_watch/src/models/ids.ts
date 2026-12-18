@@ -20,6 +20,8 @@ export interface ViewIdsRow {
   /** 代表蜜柑订阅最近同步时间. */ mikan_rss_update_at: string | null;
   /** 全部 Dandanplay 动画关联数. */ ddp_anime_count: string;
   /** 全部蜜柑订阅关联数. */ mikan_rss_count: string;
+  /** 用户维护的 24 位 RGB 行背景色, NULL 使用默认背景. */ color: number | null;
+  /** 用户维护的动画分类, 同一 Bangumi ID 共享. */ class: string | null;
 }
 
 /** 数据库视图, API 查询和表格共同采用的字段顺序. */
@@ -28,7 +30,7 @@ export const IDS_FIELDS = [
   "bgm_ani_title", "bgm_ani_title_cn", "bgm_ani_airdate", "bgm_episode_count",
   "ddp_ani_title", "ddp_episode_count", "mikan_rss_title",
   "bgm_ani_update_at", "ddp_ani_update_at", "mikan_rss_update_at",
-  "ddp_anime_count", "mikan_rss_count",
+  "ddp_anime_count", "mikan_rss_count", "color", "class",
 ] as const satisfies readonly (keyof ViewIdsRow)[];
 
 /** 需要在 PostgREST 中转为文本的 bigint 字段. */
@@ -49,4 +51,17 @@ export interface IdsQuery {
 export interface IdsPage {
   /** 当前页的独立 index 记录. */ items: ViewIdsRow[];
   /** 满足搜索条件的精确总数. */ total: number;
+}
+
+/** 样式保存接口返回的动画标识和最终字段值. */
+export type IdsStyle = Pick<ViewIdsRow, "bgm_ani_id" | "color" | "class">;
+
+/** 同一 Bangumi ID 的所有列表项共享的样式编辑草稿. */
+export interface IdsStyleDraft {
+  /** 开始编辑时的数据库值, 用于检测并发修改. */ original: IdsStyle;
+  /** 颜色输入文本, 空值表示清除颜色. */ color: string;
+  /** 分类输入文本, 空白输入保存为 NULL. */ class: string;
+  /** 是否存在尚未保存的字段修改. */ dirty: boolean;
+  /** 是否正在提交此动画的样式. */ saving: boolean;
+  /** 编辑校验或保存失败的具体原因. */ error: string | null;
 }

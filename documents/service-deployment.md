@@ -51,10 +51,11 @@ Compose 语法写成 `$$`; 其他值按 `.env` 和 YAML 规则引用.
 
 `view_watch` 的 `view_watch_episode` 视图需提供 `rating`,
 `bgm_epi_airdate`, `bgm_epi_weekday` 和 `mikan_rss_title` 等页面读取字段.
-动画 ID 页面需要按既定顺序提供 16 列的 `view_ids`, 具体字段见
+动画 ID 页面需要按既定顺序提供 18 列的 `view_ids`, 具体字段见
 [ID 列表与关联视图](tools/ids-schema.md). 升级旧数据库时先完成下节备份和一次性迁移,
-由 `ids` 表所有者安装 `servers/view_watch/database/ids-order.sql`, 再运行授权脚本.
-已有 identity 结构时不要重跑一次性迁移, 只需备份后安装顺序函数及更新授权.
+由 `ids` 表所有者安装 `servers/view_watch/database/ids-order.sql`.
+首次扩展样式时, 由动画表和视图所有者安装 `bangumi-anime-style.sql`, 再运行授权脚本.
+已有 identity 结构时不要重跑 `ids.sql`; 已有 color/class 时也不要重跑样式迁移.
 `watch_episode` 使用 `rating` 字段. 管理员可审阅并应用当前授权脚本:
 
 ```sh
@@ -68,17 +69,21 @@ psql -v ON_ERROR_STOP=1 \
 脚本创建 `watch_user` 和 `watch_gateway`, 并授权视图查询及网页所需写入.
 请先审阅脚本, 再确认实际有效权限和 `PUBLIC` 授权.
 数据库视图必须已经提供网页依赖的列; `episode_airdate.sql` 是观看视图定义来源,
-`ids.sql` 是有序 ID 表和关联视图的一次性迁移来源.
-`watch_user` 拥有 `view_ids` 的 SELECT 和 `save_ids_order` 的 EXECUTE,
+`ids.sql` 是有序 ID 表和原 16 列关联视图的一次性迁移来源,
+`bangumi-anime-style.sql` 将动画表和视图扩展为支持颜色与分类的新契约.
+`watch_user` 拥有 `view_ids` 的 SELECT, `save_ids_order` 和
+`save_bangumi_anime_style` 的 EXECUTE,
 不授予 `ids` 的直接读写权限. 顺序函数校验完整快照与排列后才重建 identity,
 不允许通过网页增加, 删除或替换动画 ID.
+样式函数只更新已有动画的 color/class, 用旧值快照拒绝并发覆盖,
+不修改同步时间, 不授予网页角色 `bangumi_anime` 的直接 UPDATE.
 PostgREST 使用 `PGRST_DB_ANON_ROLE` 作为匿名角色.
 连接账号 `PG_USER` 必须能够切换到该角色. 当前授权脚本将 `watch_user` 授予
 `watch_gateway`; 使用其他连接账号时, 管理员需单独配置相应的角色成员关系.
 
 ## ids 迁移前完整备份
 
-任何本次迁移, 顺序函数安装或授权修改之前, 先将目标数据库完整备份到 `/mnt/C/bk`.
+任何本次迁移, 样式或顺序函数安装及授权修改之前, 先将目标数据库完整备份到 `/mnt/C/bk`.
 备份包括 schema, 全部数据, 视图, 约束, 索引, 所有者及授权, 不按表过滤.
 `--create` 保存数据库创建信息. 集群级角色不属于单个数据库备份, 跨集群恢复时需
 预先准备角色和扩展.
@@ -120,6 +125,9 @@ psql -X -v ON_ERROR_STOP=1 \
   -f servers/view_watch/database/ids-order.sql
 psql -X -v ON_ERROR_STOP=1 \
   -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" \
+  -f servers/view_watch/database/bangumi-anime-style.sql
+psql -X -v ON_ERROR_STOP=1 \
+  -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" \
   -f servers/view_watch/database/grants.sql
 ```
 
@@ -127,9 +135,17 @@ psql -X -v ON_ERROR_STOP=1 \
 表设置或未知依赖需先审阅. 迁移重新绑定观看视图依赖, 不级联删除其他对象.
 迁移后确认 `ids` 的原有行仍在, `view_ids` 每个 index 一行, 列顺序正确且网页角色
 不能直接写入 `ids`. 新版 Nginx 只开放 `/rest/view_ids` 的 GET/HEAD 和
-`/rest/rpc/save_ids_order` 的 POST; 发布新版静态网页时也需要更新该代理配置.
+`/rest/rpc/save_ids_order` 和 `/rest/rpc/save_bangumi_anime_style` 的 POST;
+发布新版静态网页时也需要更新该代理配置.
 上线前用回滚事务核对默认顺序保存, 重复 ID, 不完整排列和过期快照,
 确认授权仅允许受限函数, 不放开表写入或任意 RPC.
+
+从已有 16 列 IDs 视图升级样式功能时, 备份后只执行
+`bangumi-anime-style.sql` 和 `grants.sql`, 不重新迁移 IDs 或重建默认顺序.
+该迁移在动画表末尾添加 `color integer` 和 `class text`, 在视图末尾追加同名两列;
+原列类型, 视图对象和已有授权保持不变, 历史动画的新字段均为 NULL.
+遇到已迁移字段, 非预期列, 所有者或动画表触发器时会拒绝执行, 需先审阅.
+验证应覆盖 RGB 边界, NULL, 分类空白, 404/409, 重复 IDs 共享和同步 upsert 保留样式.
 
 ## 构建和启动
 
@@ -167,7 +183,8 @@ docker compose --env-file .env \
 
 ## 服务边界和安全
 
-两个网页服务都没有内置用户认证. `view_watch` 可修改媒体关联和观看记录;
+两个网页服务都没有内置用户认证. `view_watch` 可修改媒体关联, 观看记录,
+动画颜色与分类以及 IDs 默认顺序;
 `media_watch` 可读取媒体目录并写入索引及播放元数据.
 不要将服务直接暴露给不可信网络. 外部访问应使用可信反向代理,
 对整个站点和写入接口提供 HTTPS, 身份认证和访问控制.
