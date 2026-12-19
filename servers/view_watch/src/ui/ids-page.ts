@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-page.ts
-// 展示动画 ID 关联信息, 支持行列重排, 浏览器列布局和动画样式编辑.
+// 展示动画 ID 关联信息, 支持多选与行列重排, 浏览器列布局和动画样式编辑.
 
 import { IDS_FIELDS, type IdsQuery } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -8,7 +8,7 @@ import { colorHex } from "../utils/color.ts";
 import { button, element, select } from "../utils/dom.ts";
 import { columnResizer } from "./column-resizer.ts";
 import { idsColorDialog } from "./ids-color-dialog.ts";
-import { idsStyleCells } from "./ids-style-editor.ts";
+import { finishIdsClassEditing, idsStyleCells } from "./ids-style-editor.ts";
 import { pageNavigation } from "./page-navigation.ts";
 import { pagination } from "./pagination.ts";
 import { bindSortControls, sortableHeader } from "./table-sorting.ts";
@@ -32,6 +32,7 @@ export function idsPage(root: HTMLElement): void {
   const content = element("div", undefined, "content");
   const toolbar = element("section", undefined, "toolbar panel");
   const summary = element("div", "", "summary");
+  summary.setAttribute("aria-live", "polite");
   const controls = element("div", undefined, "toolbar-controls");
   const orderActions = element("div", undefined, "ids-order-controls");
   const saveOrder = button("保存此顺序为默认", () => { void store.saveOrder(); }, "primary");
@@ -44,19 +45,24 @@ export function idsPage(root: HTMLElement): void {
   content.append(toolbar, table);
   main.append(error, content);
   root.append(header, main);
+  /** 显示完整筛选结果和跨页选择数量, 选择变化不重建表格. */
+  const updateSummary = (): void => {
+    summary.textContent = `筛选结果 ${store.page.total} 行 | 已选 ${store.selected.size} 行 | 同类关联展示最小 ID, 计数包含全部关联`;
+  };
+  store.addEventListener("selectionchange", updateSummary);
   store.addEventListener("change", () => {
     status.textContent = store.writing ? "保存中" : store.error ? "连接异常" : store.loading ? "刷新中" : store.initialized ? "已连接" : "连接中";
     updated.textContent = `最近刷新 ${store.updatedAt?.toLocaleTimeString() ?? "-"}`;
     error.textContent = store.error ?? "";
     error.hidden = !store.error;
-    summary.textContent = `筛选结果 ${store.page.total} 行 | 同类关联展示最小 ID, 计数包含全部关联`;
+    updateSummary();
     refresh.disabled = store.loading || store.writing;
     saveOrder.disabled = !store.canSaveOrder;
     saveOrder.textContent = store.saving ? "保存中..." : "保存此顺序为默认";
     orderMessage.textContent = store.message ?? (store.query.search.trim()
       ? "搜索时仅查看结果, 清除搜索后可调整并保存完整顺序."
       : store.manualOrder ? "当前为手工排列, 可随时点击表头排序; 点击 index 表头恢复索引顺序."
-        : "拖动行或按 Alt+上/下方向键调整顺序, 点击表头排序, 保存后 index 将重新编号.");
+        : "Ctrl/Cmd 多选, Shift 连选, 拖动或按 Alt+上/下移动所选行; 保存后 index 重新编号.");
   });
   window.addEventListener("beforeunload", (event) => {
     if (store.writing || store.hasStyleChanges) {
@@ -137,6 +143,8 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
   const colorDialog = idsColorDialog(store);
   /** 当前正在拖动的原始 index, 不从外部拖放内容接受行标识. */
   let dragged: number | null = null;
+  /** 阻止行拖放完成后的鼠标点击将多行选择缩减为单行. */
+  let suppressRowClick = false;
   const fields = IDS_FIELDS;
   const columnOrder: IdsQuery["sort"][] = [...fields];
   const columnOrderKey = "view-watch-ids-column-order-v1";
@@ -292,12 +300,38 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     body.querySelectorAll(".ids-drop-before, .ids-drop-after").forEach((row) =>
       row.classList.remove("ids-drop-before", "ids-drop-after"));
   };
+  /** 仅更新选择标记, 保留原始背景色及正在拖动或编辑的 DOM 节点. */
+  const updateSelection = (): void => {
+    for (const row of body.rows) {
+      if (row.dataset.index) row.setAttribute("aria-selected", String(store.selected.has(Number(row.dataset.index))));
+    }
+  };
+  /** 选择其他记录前完成当前分类保存, 失败时仍停留在原编辑器. */
+  const selectRow = async (index: number, toggle: boolean, range: boolean): Promise<void> => {
+    if (!await finishIdsClassEditing(store)) return;
+    if (store.selectRow(index, toggle, range)) {
+      body.querySelector<HTMLTableRowElement>(`tr[data-index="${index}"]`)?.focus({ preventScroll: true });
+    }
+  };
+  /** 清理整组选中行的拖动反馈, 自身落点或取消拖动时也不会残留样式. */
+  const clearRowDrag = (): void => {
+    dragged = null;
+    body.querySelectorAll(".ids-dragging").forEach((row) => row.classList.remove("ids-dragging"));
+    clearDropTargets();
+  };
+  body.addEventListener("pointerdown", () => { suppressRowClick = false; }, true);
+  body.addEventListener("click", (event) => {
+    if (!suppressRowClick || event.detail === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   /** 显示浏览器列表当前页的顺序, 拖动不直接修改数据库. */
   const render = (): void => {
     const active = document.activeElement;
     const focused = active instanceof HTMLInputElement && body.contains(active)
       ? { index: active.closest("tr")?.dataset.index, field: active.dataset.styleField,
         start: active.selectionStart, end: active.selectionEnd } : null;
+    clearRowDrag();
     body.replaceChildren();
     table.setAttribute("aria-busy", String(store.loading));
     headerElements.forEach((cell) => { cell.draggable = !store.loading && !store.writing; });
@@ -306,15 +340,36 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       tr.dataset.index = String(row.index);
       if (row.color !== null) tr.style.setProperty("--ids-row-background", colorHex(row.color));
       tr.draggable = store.canReorder;
-      tr.tabIndex = store.canReorder ? 0 : -1;
-      tr.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+      tr.tabIndex = store.canSelect ? 0 : -1;
+      tr.setAttribute("aria-keyshortcuts", "Enter Space Escape Alt+ArrowUp Alt+ArrowDown");
       // 输入框中的选择和拖动不应触发行重排, 从其他单元格仍可拖动整行.
       tr.addEventListener("pointerdown", (event) => {
-        tr.draggable = store.canReorder && !(event.target instanceof Element
-          && event.target.closest("input, button, select, textarea, a"));
+        const interactive = event.target instanceof Element && event.target.closest("input, button, select, textarea, a");
+        const active = document.activeElement;
+        const editingClass = active instanceof HTMLInputElement && !active.readOnly && active.dataset.styleField === "class";
+        tr.draggable = store.canReorder && !interactive && !editingClass;
+        // 暂缓分类失焦重绘, 让随后单击能够先保存分类再完成行选择.
+        if (event.button === 0 && !interactive && editingClass) event.preventDefault();
+      });
+      tr.addEventListener("click", (event) => {
+        if (!store.canSelect || (event.target instanceof Element
+          && event.target.closest("input, button, select, textarea, a"))) return;
+        event.preventDefault();
+        void selectRow(row.index, event.ctrlKey || event.metaKey, event.shiftKey);
       });
       tr.addEventListener("keydown", (event) => {
-        if (event.target !== tr || !store.canReorder || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        if (event.target !== tr || !store.canSelect || dragged !== null) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          store.clearSelection();
+          return;
+        }
+        if (!event.altKey && ["Enter", " "].includes(event.key)) {
+          event.preventDefault();
+          void selectRow(row.index, event.ctrlKey || event.metaKey, event.shiftKey);
+          return;
+        }
+        if (!store.canReorder || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
         event.preventDefault();
         if (store.moveBy(row.index, event.key === "ArrowUp" ? -1 : 1)) {
           // 移动会重建表格, 将键盘焦点恢复到同一记录的新行.
@@ -323,8 +378,12 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       });
       tr.addEventListener("dragstart", (event) => {
         if (event.target !== tr || !tr.draggable || !store.canReorder) { event.preventDefault(); return; }
+        if (!store.selected.has(row.index) && !store.selectRow(row.index)) { event.preventDefault(); return; }
         dragged = row.index;
-        tr.classList.add("ids-dragging");
+        suppressRowClick = true;
+        for (const selected of body.rows) {
+          selected.classList.toggle("ids-dragging", store.selected.has(Number(selected.dataset.index)));
+        }
         if (event.dataTransfer) {
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData("text/plain", String(row.index));
@@ -333,9 +392,9 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       tr.addEventListener("dragover", (event) => {
         if (dragged === null || !store.canReorder) return;
         event.preventDefault();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        if (event.dataTransfer) event.dataTransfer.dropEffect = store.selected.has(row.index) ? "none" : "move";
         clearDropTargets();
-        if (dragged === row.index) return;
+        if (store.selected.has(row.index)) return;
         const bounds = tr.getBoundingClientRect();
         tr.classList.add(event.clientY >= bounds.top + bounds.height / 2 ? "ids-drop-after" : "ids-drop-before");
       });
@@ -348,16 +407,13 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
         if (dragged === null) return;
         event.preventDefault();
         const index = dragged;
-        dragged = null;
-        clearDropTargets();
         const bounds = tr.getBoundingClientRect();
-        store.moveRow(index, row.index, event.clientY >= bounds.top + bounds.height / 2);
+        clearRowDrag();
+        if (store.moveRow(index, row.index, event.clientY >= bounds.top + bounds.height / 2)) {
+          body.querySelector<HTMLTableRowElement>(`tr[data-index="${index}"]`)?.focus({ preventScroll: true });
+        }
       });
-      tr.addEventListener("dragend", () => {
-        dragged = null;
-        tr.classList.remove("ids-dragging");
-        clearDropTargets();
-      });
+      tr.addEventListener("dragend", clearRowDrag);
       const [colorCell, classCell] = idsStyleCells(row, store, colorDialog.open);
       for (const field of columnOrder) {
         const cell = field === "color" ? colorCell : field === "class" ? classCell : element("td");
@@ -381,6 +437,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
       row.append(cell);
       body.append(row);
     }
+    updateSelection();
     if (focused?.index && focused.field) {
       const input = body.querySelector<HTMLInputElement>(`tr[data-index="${focused.index}"] input[data-style-field="${focused.field}"]`);
       if (input && !input.disabled) {
@@ -392,6 +449,7 @@ function idsTable(store: IdsStore, controls: HTMLElement): HTMLElement {
     }
   };
   store.addEventListener("change", render);
+  store.addEventListener("selectionchange", updateSelection);
   render();
   return section;
 }

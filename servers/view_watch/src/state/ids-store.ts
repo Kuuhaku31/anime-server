@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/state/ids-store.ts
-// 管理完整动画 ID 列表, 本地排列和按动画共享的颜色与分类编辑.
+// 管理完整动画 ID 列表, 多行选择与本地排列, 以及按动画共享的样式编辑.
 
 import { IdsClient } from "../api/ids-client.ts";
 import { IDS_BIGINT_FIELDS, IDS_FIELDS, type IdsPage, type IdsQuery, type IdsStyleDraft, type ViewIdsRow } from "../models/ids.ts";
@@ -26,6 +26,8 @@ export class IdsStore extends EventTarget {
   manualOrder = false;
   /** 顺序操作的可见反馈. */
   message: string | null = null;
+  /** 按原始 index 保存选中记录, 重复动画仍可独立选择并跨页保留. */
+  readonly selected = new Set<number>();
   /** 按 Bangumi ID 共享的字段草稿, 与列表排列状态相互独立. */
   readonly styleDrafts = new Map<number, IdsStyleDraft>();
 
@@ -39,9 +41,14 @@ export class IdsStore extends EventTarget {
     return [...this.styleDrafts.values()].some((draft) => draft.dirty);
   }
 
+  /** 只有已成功加载且未在提交的列表可以选择记录. */
+  get canSelect(): boolean {
+    return this.current && !this.loading && !this.writing;
+  }
+
   /** 仅完整且未筛选的最新快照允许修改顺序. */
   get canReorder(): boolean {
-    return this.current && !this.loading && !this.writing && !this.query.search.trim();
+    return this.canSelect && !this.query.search.trim();
   }
 
   /** 非空完整列表可以把当前显示顺序保存为默认值. */
@@ -107,7 +114,46 @@ export class IdsStore extends EventTarget {
     return this.load();
   }
 
-  /** 把指定记录移到目标记录前后, 相同 Bangumi ID 仍按原 index 区分. */
+  /** 单选或切换选择, Shift 范围使用当前完整排列, 组合修饰键追加范围. */
+  selectRow(index: number, toggle = false, range = false): boolean {
+    if (!this.canSelect) {
+      this.error = "请等待列表加载或保存完成后再选择记录.";
+      this.notify();
+      return false;
+    }
+    const position = this.rows.findIndex((row) => row.index === index);
+    if (position < 0) {
+      this.error = "待选择的记录已不在当前列表中, 请刷新核对.";
+      this.notify();
+      return false;
+    }
+    const anchor = this.rows.findIndex((row) => row.index === this.selectionAnchor);
+    if (range && anchor >= 0) {
+      if (!toggle) this.selected.clear();
+      for (let offset = Math.min(anchor, position); offset <= Math.max(anchor, position); offset++) {
+        this.selected.add(this.rows[offset].index);
+      }
+    } else {
+      if (toggle && this.selected.has(index)) this.selected.delete(index);
+      else {
+        if (!toggle) this.selected.clear();
+        this.selected.add(index);
+      }
+      this.selectionAnchor = index;
+    }
+    // 选择变化不重建行节点, 避免拖动起点被移除或打断字段焦点.
+    this.dispatchEvent(new Event("selectionchange"));
+    return true;
+  }
+
+  /** 清除选择及范围锚点, 不改变列表顺序或字段草稿. */
+  clearSelection(): void {
+    this.selected.clear();
+    this.selectionAnchor = null;
+    this.dispatchEvent(new Event("selectionchange"));
+  }
+
+  /** 将来源行所属的选择整体移到目标前后, 保持选中与未选中记录各自的相对顺序. */
   moveRow(index: number, target: number, after: boolean): boolean {
     if (!this.canReorder) {
       this.error = "请先清除搜索并等待完整列表加载后再调整顺序.";
@@ -121,12 +167,19 @@ export class IdsStore extends EventTarget {
       this.notify();
       return false;
     }
-    if (index === target) return false;
-    const [row] = this.rows.splice(from, 1);
-    const position = this.rows.findIndex((item) => item.index === target) + (after ? 1 : 0);
-    this.rows.splice(position, 0, row);
+    const indexes = this.selected.has(index) ? this.selected : new Set([index]);
+    if (indexes.has(target)) return false;
+    const moving = this.rows.filter((row) => indexes.has(row.index));
+    const remaining = this.rows.filter((row) => !indexes.has(row.index));
+    const position = remaining.findIndex((row) => row.index === target) + (after ? 1 : 0);
+    const reordered = [...remaining.slice(0, position), ...moving, ...remaining.slice(position)];
+    if (reordered.every((row, offset) => row.index === this.rows[offset].index)) return false;
+    this.rows = reordered;
+    if (!this.selected.has(index)) this.selectionAnchor = index;
+    this.selected.clear();
+    for (const row of moving) this.selected.add(row.index);
     this.manualOrder = true;
-    this.query.page = Math.floor(position / this.query.pageSize);
+    this.query.page = Math.floor((position + moving.findIndex((row) => row.index === index)) / this.query.pageSize);
     this.error = null;
     this.message = null;
     this.showPage();
@@ -134,15 +187,22 @@ export class IdsStore extends EventTarget {
     return true;
   }
 
-  /** 通过键盘逐行移动, 越过分页边界时自动显示目标页. */
+  /** 将选择整体移过前后相邻的未选中行, 越过分页边界时保持来源行可见. */
   moveBy(index: number, direction: -1 | 1): boolean {
-    const position = this.rows.findIndex((row) => row.index === index);
-    const target = this.rows[position + direction];
+    let position = this.rows.findIndex((row) => row.index === index);
     if (position < 0) {
       this.error = "待移动的记录已不在当前列表中, 请刷新核对.";
       this.notify();
       return false;
     }
+    if (this.selected.has(index)) {
+      this.rows.forEach((row, offset) => {
+        if (this.selected.has(row.index)) {
+          position = direction < 0 ? Math.min(position, offset) : Math.max(position, offset);
+        }
+      });
+    }
+    const target = this.rows[position + direction];
     if (!target) return false;
     return this.moveRow(index, target.index, direction > 0);
   }
@@ -290,6 +350,8 @@ export class IdsStore extends EventTarget {
   private readonly client = new IdsClient();
   /** 当前完整列表及其显示顺序, 排序和拖动共用此状态. */
   private rows: ViewIdsRow[] = [];
+  /** 最近一次非范围选择的原始 index, 排序和分页后仍按记录定位范围起点. */
+  private selectionAnchor: number | null = null;
   /** 当前数据是否完整且对应当前查询条件. */
   private current = false;
   /** 当前读取请求取消控制器. */
@@ -311,6 +373,8 @@ export class IdsStore extends EventTarget {
       if (request !== this.request) return false;
       this.rows = sortRows(page.items, this.query);
       if (resetStyles) this.styleDrafts.clear();
+      // 新快照可能重新编号 index, 不将旧选择错误套到其他动画上.
+      this.clearSelection();
       this.showPage();
       this.manualOrder = false;
       this.current = true;

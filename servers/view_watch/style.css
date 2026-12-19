@@ -110,10 +110,12 @@ a { color: var(--accent); }
 .episode-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .episode-table-panel th, .episode-table-panel td { padding-top: 2px; padding-bottom: 2px; vertical-align: middle; }
 .ids-table-panel th, .ids-table-panel td { padding-top: 2px; padding-bottom: 2px; line-height: 18px; vertical-align: middle; }
-/* 单行块级内容去掉基线留白, 使所有表项保持相同的紧凑行高. */
-.ids-table-panel .truncate { display: block; }
+/* 固定紧凑行高, 避免 Shift 连选记录时同时选中文本. */
+.ids-table-panel .truncate { display: block; user-select: none; }
 /* 动画样式只覆盖整行背景, 不修改正文或控件的文字颜色. */
 .ids-table-panel tbody tr { background: var(--ids-row-background, transparent); }
+/* 选中行仅增加描边, 不覆盖用户设置的动画颜色. */
+.ids-table-panel tbody tr[aria-selected="true"] { outline: 1px solid var(--accent); outline-offset: -1px; }
 .ids-table-panel td input, .ids-table-panel td button { height: 18px; padding: 0 4px; line-height: 16px; border-radius: 3px; }
 /* 色块不显示颜色代码, 棋盘纹理区分未指定颜色与纯黑色. */
 .ids-table-panel .ids-color-swatch { display: block; width: 100%; padding: 0; background: var(--ids-swatch-color, repeating-conic-gradient(var(--panel) 0% 25%, var(--border) 0% 50%) 0 0 / 8px 8px); }
