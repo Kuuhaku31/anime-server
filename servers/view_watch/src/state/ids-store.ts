@@ -262,6 +262,26 @@ export class IdsStore extends EventTarget {
     return true;
   }
 
+  /** 按当前完整排列显示下一条可编辑记录, 跨页时保留排列与选择, 末尾不循环. */
+  showNextStyleRow(index: number): ViewIdsRow | null {
+    if (!this.canSelect) {
+      this.error = "请等待列表加载或保存完成后再切换编辑.";
+      this.notify();
+      return null;
+    }
+    const position = this.rows.findIndex((row) => row.index === index);
+    if (position < 0) {
+      this.error = "当前编辑的记录已不在列表中, 请刷新核对.";
+      this.notify();
+      return null;
+    }
+    const next = this.rows.findIndex((row, offset) => offset > position && row.bgm_ani_update_at !== null);
+    if (next < 0) return null;
+    const page = Math.floor(next / this.query.pageSize);
+    if (page !== this.query.page) this.setQuery({ page });
+    return this.rows[next];
+  }
+
   /** 更新共享字段输入而不重绘, 避免中断光标或原生颜色选择器. */
   changeStyle(id: number, field: "color" | "class", value: string): void {
     const draft = this.styleDrafts.get(id);

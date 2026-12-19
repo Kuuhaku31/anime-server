@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-color-dialog.ts
-// 提供颜色选择和十六进制编辑窗口, 支持确认, 应用, 取消与窗口外点击保存.
+// 提供颜色选择和十六进制编辑窗口, 支持 Enter 连续编辑及确认, 应用和取消.
 
 import type { ViewIdsRow } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -35,7 +35,7 @@ export function idsColorDialog(store: IdsStore): IdsColorDialog {
   text.spellcheck = false;
   text.setAttribute("aria-label", "颜色代码");
   textLabel.append(text);
-  const help = element("p", "支持 #rrggbb, 留空使用默认背景.", "muted");
+  const help = element("p", "支持 #rrggbb, 留空使用默认背景. Enter 保存并编辑下一行.", "muted");
   help.id = "ids-color-dialog-help";
   text.setAttribute("aria-describedby", help.id);
   const error = element("p", "", "error");
@@ -88,15 +88,21 @@ export function idsColorDialog(store: IdsStore): IdsColorDialog {
     }
   }
 
-  /** 确认与外部点击保存后关闭, 应用只更新颜色及旧值快照. */
-  async function save(closeAfter: boolean): Promise<void> {
+  /** 确认与外部点击保存后关闭, Enter 继续下一行, 应用只更新颜色及旧值快照. */
+  async function save(closeAfter: boolean, advance = false): Promise<void> {
     if (animeId === null || store.loading || store.writing) return;
+    const index = rowIndex;
     if (!await store.saveStyle(animeId, true)) {
       text.focus({ preventScroll: true });
       return;
     }
-    if (closeAfter) close();
-    else status.textContent = "已应用.";
+    if (closeAfter) {
+      close();
+      if (advance && index !== null) {
+        const next = store.showNextStyleRow(index);
+        if (next) await open(next);
+      }
+    } else status.textContent = "已应用.";
   }
 
   /** 开始编辑指定动画, 保留同动画已有草稿并聚焦颜色代码. */
@@ -133,7 +139,7 @@ export function idsColorDialog(store: IdsStore): IdsColorDialog {
   text.addEventListener("keydown", (event) => {
     if (!event.isComposing && event.key === "Enter") {
       event.preventDefault();
-      void save(true);
+      if (!event.repeat) void save(true, true);
     }
   });
   dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });

@@ -1,6 +1,6 @@
 
 // servers/view_watch/src/ui/ids-style-editor.ts
-// 常驻显示颜色色块与分类输入框, 单击编辑并共享同动画的字段状态.
+// 常驻显示颜色色块与分类输入框, 支持单击及 Enter 连续编辑并共享同动画状态.
 
 import type { ViewIdsRow } from "../models/ids.ts";
 import { IdsStore } from "../state/ids-store.ts";
@@ -49,7 +49,7 @@ export function idsStyleCells(
   classInput.setAttribute("aria-keyshortcuts", "Enter F2 Escape");
   classInput.setAttribute("aria-invalid", String(draft?.field === "class" && !!draft.error));
   classInput.title = row.bgm_ani_update_at === null ? "请先同步 Bangumi 元数据"
-    : "单击编辑分类, Enter 或移开焦点保存, Escape 取消";
+    : "单击编辑分类, Enter 保存并编辑下一行, 移开焦点保存, Escape 取消";
   classInput.className = "ids-class-input";
 
   /** 单击或键盘激活后聚焦分类输入框, 已在编辑时保留原有光标和选择. */
@@ -61,6 +61,17 @@ export function idsStyleCells(
     const input = body?.querySelector<HTMLInputElement>(`tr[data-index="${row.index}"] input[data-style-field="class"]`);
     input?.focus({ preventScroll: true });
     input?.select();
+  };
+  /** Enter 保存成功后编辑下一条记录, 失败时恢复当前输入焦点, 末尾只结束编辑. */
+  const saveClassAndAdvance = async (): Promise<void> => {
+    const body = classInput.closest("tbody");
+    classInput.readOnly = true;
+    const saved = await store.saveStyle(row.bgm_ani_id);
+    const next = saved ? store.showNextStyleRow(row.index) : null;
+    if (next && !store.editStyle(next, "class")) return;
+    const input = body?.querySelector<HTMLInputElement>(`tr[data-index="${next?.index ?? row.index}"] input[data-style-field="class"]`);
+    input?.focus();
+    if (next) input?.select();
   };
   classInput.addEventListener("pointerdown", preserveClassFocus);
   classInput.addEventListener("click", () => { void editClass(); });
@@ -81,10 +92,10 @@ export function idsStyleCells(
     if (event.isComposing) return;
     if (classInput.readOnly && ["Enter", "F2"].includes(event.key)) {
       event.preventDefault();
-      void editClass();
+      if (!event.repeat) void editClass();
     } else if (!classInput.readOnly && event.key === "Enter") {
       event.preventDefault();
-      void store.saveStyle(row.bgm_ani_id);
+      if (!event.repeat) void saveClassAndAdvance();
     } else if (!classInput.readOnly && event.key === "Escape") {
       event.preventDefault();
       classInput.readOnly = true;
